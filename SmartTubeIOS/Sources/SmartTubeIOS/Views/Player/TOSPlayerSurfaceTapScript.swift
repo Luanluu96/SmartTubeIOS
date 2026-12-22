@@ -20,6 +20,30 @@ enum TOSPlayerSurfaceTapScript {
                 if (callback) callback.postMessage(JSON.stringify({type: 'surfaceTap', controlsVisible: visible}));
             }
 
+            function isSettingsButton(target) {
+                return target && target.closest &&
+                    target.closest('.ytp-settings-button, .player-settings-icon');
+            }
+
+            function isFullscreenButton(target) {
+                return target && target.closest &&
+                    target.closest('.ytp-fullscreen-button, .fullscreen-icon');
+            }
+
+            function openSettingsSheet(event) {
+                if (event.cancelable) event.preventDefault();
+                event.stopImmediatePropagation();
+                var callback = window.__nativeYTCallback;
+                if (callback) callback.postMessage(JSON.stringify({type: 'openSettingsSheet'}));
+            }
+
+            function toggleFullscreen(event) {
+                if (event.cancelable) event.preventDefault();
+                event.stopImmediatePropagation();
+                var callback = window.__nativeYTCallback;
+                if (callback) callback.postMessage(JSON.stringify({type: 'toggleFullscreen'}));
+            }
+
             // Return the player for a supported surface, or null otherwise.
             // Callers can use this as a truthiness guard before handling a tap.
             function surfacePlayer(target) {
@@ -90,6 +114,16 @@ enum TOSPlayerSurfaceTapScript {
 
             document.addEventListener('touchcancel', function() { touchStart = null; }, true);
             document.addEventListener('touchend', function(event) {
+                if (isSettingsButton(event.target)) {
+                    touchStart = null;
+                    openSettingsSheet(event);
+                    return;
+                }
+                if (isFullscreenButton(event.target)) {
+                    touchStart = null;
+                    toggleFullscreen(event);
+                    return;
+                }
                 var start = touchStart;
                 touchStart = null;
                 if (!start || event.touches.length !== 0 || event.changedTouches.length !== 1) return;
@@ -109,6 +143,14 @@ enum TOSPlayerSurfaceTapScript {
             // Pointer/trackpad clicks and accessibility activation without a touch.
             document.addEventListener('click', function(event) {
                 if (event.button !== 0) return;
+                if (isSettingsButton(event.target)) {
+                    openSettingsSheet(event);
+                    return;
+                }
+                if (isFullscreenButton(event.target)) {
+                    toggleFullscreen(event);
+                    return;
+                }
                 var player = surfacePlayer(event.target);
                 if (player) toggleControls(event, player);
             }, true);

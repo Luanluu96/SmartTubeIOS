@@ -163,9 +163,9 @@ extension TOSPlayerViewModel {
         tosLog.notice("[navigation] search fallback — \(self.relatedVideos.count) video(s)")
     }
 
-    /// Removes the current video and any already-seen videos from a candidate list.
+    /// Removes the current video, shorts, and any already-seen videos from a candidate list.
     private func filter(_ videos: [Video], videoId: String) -> [Video] {
-        videos.filter { $0.id != videoId && !seenVideoIds.contains($0.id) }
+        videos.filter { !$0.isShort && $0.id != videoId && !seenVideoIds.contains($0.id) }
     }
 }
 #endif  // !os(tvOS)

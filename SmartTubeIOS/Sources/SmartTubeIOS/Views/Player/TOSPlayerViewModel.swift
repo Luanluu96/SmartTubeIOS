@@ -84,6 +84,25 @@ final class TOSPlayerViewModel: NSObject {
     /// even when YouTube's own chrome has auto-hidden between surface taps.
     var surfaceTapRevision = 0
     var surfaceTapControlsVisible = false
+    /// Incremented when YouTube's in-player settings button (next to CC) is tapped
+    /// so iOS opens the native bottom sheet instead of YouTube's clipped HTML popup.
+    var openSettingsSheetRevision = 0
+    /// Incremented when YouTube's in-player fullscreen/expand button is tapped
+    /// so iOS toggles landscape orientation lock.
+    var toggleFullscreenRevision = 0
+
+    // MARK: - In-player settings options (Quality & Captions)
+
+    struct CaptionOption: Identifiable, Hashable {
+        let languageCode: String
+        let displayName: String
+        var id: String { languageCode }
+    }
+
+    var availableQualities: [String] = []
+    var selectedQuality: String = "auto"
+    var availableCaptions: [CaptionOption] = []
+    var selectedCaptionCode: String = ""
 
     // MARK: - SponsorBlock
 
@@ -233,6 +252,15 @@ final class TOSPlayerViewModel: NSObject {
     /// Stored handle for the in-flight fetchRelatedVideos Task. Cancelled on full dismiss
     /// to prevent a late @Observable mutation after TOSPlayerView teardown.
     var navigationTask: Task<Void, Never>?
+    /// Delayed fallback that kicks off `fetchRelatedVideos()` if playback hasn't
+    /// started within a few seconds of `ready`.
+    var relatedVideosFallbackTask: Task<Void, Never>?
+
+    #if os(iOS)
+    @ObservationIgnored nonisolated(unsafe) private var backgroundObserver: NSObjectProtocol?
+    @ObservationIgnored nonisolated(unsafe) private var foregroundObserver: NSObjectProtocol?
+    private var wasPlayingBeforeBackground = false
+    #endif
 
     // MARK: - Now Playing (see TOSPlayerViewModel+NowPlaying.swift)
 
@@ -385,6 +413,27 @@ final class TOSPlayerViewModel: NSObject {
 
         super.init()
 
+        #if os(iOS)
+        backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleBackground()
+            }
+        }
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleForeground()
+            }
+        }
+        #endif
+
         proxyHandler.target = self
 
         // Separate NSObject navigation delegate avoids Swift 6 @MainActor isolation
@@ -461,10 +510,17 @@ final class TOSPlayerViewModel: NSObject {
     }
 
     deinit {
-        webView.configuration.userContentController.removeScriptMessageHandler(
-            forName: "ytCallback",
-            contentWorld: .page
-        )
+        #if os(iOS)
+        if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }
+        if let foregroundObserver { NotificationCenter.default.removeObserver(foregroundObserver) }
+        #endif
+        let webView = self.webView
+        Task { @MainActor in
+            webView.configuration.userContentController.removeScriptMessageHandler(
+                forName: "ytCallback",
+                contentWorld: .page
+            )
+        }
     }
 
     // MARK: - Settings update
@@ -483,15 +539,74 @@ final class TOSPlayerViewModel: NSObject {
     func cancel() {
         sponsorTask?.cancel()
         navigationTask?.cancel()
+        relatedVideosFallbackTask?.cancel()
     }
 
-    /// Called when the app returns to the foreground (TOSPlayerView's scenePhase observer).
+    /// Starts fetching related videos once (at utility priority) after the main
+    /// video has begun playing, so suggestions don't compete with initial video load.
+    func startRelatedVideosFetchIfNeeded() {
+        relatedVideosFallbackTask?.cancel()
+        relatedVideosFallbackTask = nil
+        guard navigationTask == nil else { return }
+        navigationTask = Task(priority: .utility) { await self.fetchRelatedVideos() }
+    }
+
+    /// Called when the app enters the background (iOS). Keeps the AVAudioSession
+    /// active and lifts WebKit media suspension / resumes playback if the video
+    /// was actively playing, so audio continues in the background (both from
+    /// full-screen TOSPlayerView and from TOSMiniPlayerView).
+    #if os(iOS)
+    func handleBackground() {
+        let shouldKeepPlaying = playerState == .playing || playerState == .buffering
+        wasPlayingBeforeBackground = shouldKeepPlaying
+        guard shouldKeepPlaying else { return }
+
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            tosLog.error("[background] AVAudioSession activation failed: \(error.localizedDescription)")
+        }
+        updateNowPlayingPlayback()
+
+        let bgTask = UIApplication.shared.beginBackgroundTask(withName: "TOSBackgroundAudio") {}
+        Task { @MainActor [weak self] in
+            defer {
+                if bgTask != .invalid {
+                    UIApplication.shared.endBackgroundTask(bgTask)
+                }
+            }
+            guard let self else { return }
+            await self.webView.setAllMediaPlaybackSuspended(false)
+            self.play()
+            for delayMs in [250, 700] {
+                try? await Task.sleep(for: .milliseconds(delayMs))
+                guard self.wasPlayingBeforeBackground, UIApplication.shared.applicationState == .background else {
+                    return
+                }
+                await self.webView.setAllMediaPlaybackSuspended(false)
+                if self.playerState != .playing {
+                    self.play()
+                }
+            }
+        }
+    }
+
+    /// Called when the app returns to the foreground (TOSPlayerView's scenePhase observer
+    /// or UIApplication.willEnterForegroundNotification).
     /// Lifts the OS-level media suspension so audio comes back without the user having
     /// to toggle mute. The stateDetectionJS `visibilitychange` + `_bgRemutePollRetries`
     /// loop handles the DOM-level `video.muted` reset from inside the iframe.
-    #if os(iOS)
     func handleForeground() {
-        Task { await webView.setAllMediaPlaybackSuspended(false) }
+        let shouldResume = wasPlayingBeforeBackground
+        wasPlayingBeforeBackground = false
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.webView.setAllMediaPlaybackSuspended(false)
+            if shouldResume, self.playerState != .playing {
+                self.play()
+            }
+        }
     }
     #endif
 
@@ -601,6 +716,98 @@ final class TOSPlayerViewModel: NSObject {
             "setPlaybackRate(\(rate))",
             "(function(){var v=document.querySelector('video');var ifr=document.querySelectorAll('iframe').length;if(v){v.playbackRate=\(rate);}return {found: !!v, iframes: ifr, playbackRate: v ? v.playbackRate : null};})();"
         )
+    }
+
+    func refreshPlayerOptions() {
+        let js = """
+            (function() {
+                var p = document.getElementById('movie_player');
+                if (!p) return null;
+                var qualities = (typeof p.getAvailableQualityLevels === 'function') ? (p.getAvailableQualityLevels() || []) : [];
+                var currentQ = (typeof p.getPlaybackQuality === 'function') ? (p.getPlaybackQuality() || 'auto') : 'auto';
+                var tracks = [];
+                var currentTrack = '';
+                if (typeof p.getOption === 'function') {
+                    var rawTracks = p.getOption('captions', 'tracklist') || [];
+                    for (var i = 0; i < rawTracks.length; i++) {
+                        var t = rawTracks[i];
+                        if (t && t.languageCode) {
+                            tracks.push({code: String(t.languageCode), name: String(t.displayName || t.languageName || t.languageCode)});
+                        }
+                    }
+                    var active = p.getOption('captions', 'track');
+                    if (active && active.languageCode) {
+                        currentTrack = String(active.languageCode);
+                    }
+                }
+                return {qualities: qualities, currentQuality: currentQ, tracks: tracks, currentTrack: currentTrack};
+            })();
+            """
+        webView.evaluateJavaScript(js, in: embedFrameInfo, in: .page) { [weak self] result in
+            guard case .success(let value) = result, let dict = value as? [String: Any] else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let qualities = dict["qualities"] as? [String] {
+                    self.availableQualities = qualities
+                }
+                if let currentQ = dict["currentQuality"] as? String, !currentQ.isEmpty {
+                    self.selectedQuality = currentQ
+                }
+                if let tracks = dict["tracks"] as? [[String: Any]] {
+                    self.availableCaptions = tracks.compactMap { item in
+                        guard let code = item["code"] as? String, !code.isEmpty else { return nil }
+                        let name = (item["name"] as? String) ?? code
+                        return CaptionOption(languageCode: code, displayName: name)
+                    }
+                }
+                if let currentTrack = dict["currentTrack"] as? String {
+                    self.selectedCaptionCode = currentTrack
+                }
+            }
+        }
+    }
+
+    func setQuality(_ quality: String) {
+        selectedQuality = quality
+        let escaped = quality.replacingOccurrences(of: "'", with: "\\'")
+        let js = """
+            (function() {
+                var p = document.getElementById('movie_player');
+                if (!p) return;
+                if ('\(escaped)' === 'auto') {
+                    if (typeof p.setPlaybackQualityRange === 'function') p.setPlaybackQualityRange('default', 'default');
+                    if (typeof p.setPlaybackQuality === 'function') p.setPlaybackQuality('default');
+                } else {
+                    if (typeof p.setPlaybackQualityRange === 'function') p.setPlaybackQualityRange('\(escaped)', '\(escaped)');
+                    if (typeof p.setPlaybackQuality === 'function') p.setPlaybackQuality('\(escaped)');
+                }
+            })();
+            """
+        eval("setQuality(\(quality))", js)
+    }
+
+    func setCaption(languageCode: String) {
+        selectedCaptionCode = languageCode
+        let escaped = languageCode.replacingOccurrences(of: "'", with: "\\'")
+        let js: String
+        if languageCode.isEmpty {
+            js = """
+                (function() {
+                    var p = document.getElementById('movie_player');
+                    if (p && typeof p.setOption === 'function') p.setOption('captions', 'track', {});
+                })();
+                """
+        } else {
+            js = """
+                (function() {
+                    var p = document.getElementById('movie_player');
+                    if (!p) return;
+                    if (typeof p.loadModule === 'function') p.loadModule('captions');
+                    if (typeof p.setOption === 'function') p.setOption('captions', 'track', {languageCode: '\(escaped)'});
+                })();
+                """
+        }
+        eval("setCaption(\(languageCode.isEmpty ? "off" : languageCode))", js)
     }
 
     // MARK: - Private helpers
@@ -888,7 +1095,20 @@ final class TOSPlayerViewModel: NSObject {
                     postMsg({type: 'error', code: code, text: txt.substring(0, 200)});
                 }, 300);
             }
+            function ensureTitleHiderCSS() {
+                try {
+                    if (document.getElementById('__st_tos_title_css')) return;
+                    var s = document.createElement('style');
+                    s.id = '__st_tos_title_css';
+                    s.textContent =
+                        '.ytp-title,.ytp-title-channel,.ytp-title-channel-logo,.ytp-title-text,.ytp-title-link,.ytp-title-expanded-overlay,.ytp-chrome-top .ytp-title,.ytp-share-button,.ytp-share-button-visible,.ytp-copylink-button,.ytp-pause-overlay,.ytp-pause-overlay-container,.ytp-youtube-button,.ytp-watermark,.iv-branding,.ytp-ce-element,.ytp-endscreen-content,.ytm-endscreen-overlay,.player-controls-top .ytm-player-title,.player-controls-top .slim-video-information-renderer,.player-controls-top .channel-thumbnail,.ytp-mobile-title{display:none!important;visibility:hidden!important;}';
+                    (document.head || document.documentElement).appendChild(s);
+                } catch(e) {}
+            }
+            ensureTitleHiderCSS();
+
             var _observer = new MutationObserver(function(mutations) {
+                ensureTitleHiderCSS();
                 for (var i = 0; i < mutations.length; i++) {
                     var added = mutations[i].addedNodes;
                     for (var j = 0; j < added.length; j++) { checkErrorOverlay(added[j]); }

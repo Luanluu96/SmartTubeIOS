@@ -6,27 +6,22 @@ import SwiftUI
 // Displays channel info, subscriber count and a grid of recent uploads.
 // Mirrors the Android `ChannelFragment`.
 
-// MARK: - ChannelFilter
-
-private enum ChannelFilter: String, CaseIterable {
-    case all = "All"
-    case shorts = "Shorts"
-}
-
 public struct ChannelView: View {
     public let channelId: String
     @State private var vm = ChannelViewModel()
     @State private var selectedVideo: Video?
-    @State private var shortsPresentation: ShortsPresentation?
     @State private var channelDestination: ChannelDestination?
-    @State private var filter: ChannelFilter = .all
     @State private var isFollowedLocally = false
     @Environment(SettingsStore.self) private var store
     @Environment(AuthService.self) private var auth
     @Environment(\.innerTubeAPI) private var api
     @Environment(\.isLandscapeLayout) private var isLandscapeLayout
+    @Environment(\.colorScheme) private var colorScheme
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
+    #endif
+    #if os(tvOS)
+    @FocusState private var focusedTab: ChannelTab?
     #endif
 
     public init(channelId: String) {
@@ -66,11 +61,6 @@ public struct ChannelView: View {
             guard let channelId = note.userInfo?["channelId"] as? String, !channelId.isEmpty else { return }
             channelDestination = ChannelDestination(channelId: channelId)
         }
-        #if !os(macOS)
-        .fullScreenCover(item: $shortsPresentation) { target in
-            ShortsPlayerView(videos: target.videos, startIndex: target.startIndex, api: api)
-        }
-        #endif
         .alert("Error", isPresented: .constant(vm.error != nil), presenting: vm.error) { _ in
             Button("Retry") { vm.load(channelId: channelId) }
             Button("Dismiss", role: .cancel) {}
@@ -119,20 +109,19 @@ public struct ChannelView: View {
                     channelHeader(channel)
                 }
 
-                // All / Shorts filter
-                Picker("Filter", selection: $filter) {
-                    ForEach(ChannelFilter.allCases, id: \.self) { tab in
-                        Text(tab.rawValue).tag(tab)
-                    }
+                // Channel categories (without Shorts)
+                if !vm.tabs.isEmpty {
+                    categoryChipBar
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-                .padding(.vertical, 10)
-                .accessibilityIdentifier("channel.filterPicker")
 
                 let filtered = filteredVideos
-                if filter == .shorts {
-                    shortsGrid(filtered)
+                if filtered.isEmpty && !vm.isLoading {
+                    ContentUnavailableView(
+                        "No Videos",
+                        systemImage: "film",
+                        description: Text("This category has no videos.")
+                    )
+                    .padding(.top, 40)
                 } else {
                     videosGrid(filtered)
                 }
@@ -146,13 +135,100 @@ public struct ChannelView: View {
         .accessibilityIdentifier("channel.view")
     }
 
+    // MARK: - Category chip bar
+
+    private var categoryChipBar: some View {
+        #if os(tvOS)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(vm.tabs) { tab in
+                    categoryChipButton(tab: tab)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
+        .background(.ultraThinMaterial)
+        .focusSection()
+        .defaultFocus($focusedTab, vm.selectedTab)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("channel.chipBar")
+        #else
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(vm.tabs) { tab in
+                        categoryChipButton(tab: tab).id(tab.id)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+            }
+            .onChange(of: vm.selectedTab) { _, tab in
+                guard let tab else { return }
+                withAnimation { proxy.scrollTo(tab.id, anchor: .center) }
+            }
+        }
+        .accessibilityIdentifier("channel.chipBar")
+        #endif
+    }
+
+    private func categoryChipButton(tab: ChannelTab) -> some View {
+        let isSelected = vm.selectedTab == tab
+        let action = { vm.selectTab(tab) }
+        #if os(tvOS)
+        let isFocused = focusedTab == tab
+        return Button(action: action) {
+            Text(tab.title)
+                .font(.headline)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
+                .background(
+                    (isSelected || isFocused) ? Color.primary : Color.secondary.opacity(0.15),
+                    in: Capsule()
+                )
+                .foregroundStyle(
+                    (isSelected || isFocused)
+                        ? Color(white: colorScheme == .dark ? 0 : 1)
+                        : Color.primary
+                )
+                .focusEffectDisabled()
+        }
+        .buttonStyle(.borderless)
+        .scaleEffect(isFocused ? 1.12 : 1.0)
+        .animation(.easeInOut(duration: 0.15), value: focusedTab)
+        .animation(.easeInOut(duration: 0.15), value: vm.selectedTab)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+        .accessibilityLabel(tab.title)
+        .accessibilityIdentifier("channel.chip.\(tab.title)")
+        .focused($focusedTab, equals: tab)
+        #else
+        return Button(action: action) {
+            Text(tab.title)
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(
+                    isSelected ? Color.primary : Color.secondary.opacity(0.15),
+                    in: Capsule()
+                )
+                .foregroundStyle(
+                    isSelected
+                        ? Color(white: colorScheme == .dark ? 0 : 1)
+                        : Color.primary
+                )
+        }
+        .buttonStyle(.plain)
+        .animation(.easeInOut(duration: 0.15), value: vm.selectedTab)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+        .accessibilityIdentifier("channel.chip.\(tab.title)")
+        #endif
+    }
+
     // MARK: - Filtered data
 
     private var filteredVideos: [Video] {
-        switch filter {
-        case .all: return vm.videos.filter { !store.settings.hideShorts || !$0.isShort }
-        case .shorts: return vm.shorts
-        }
+        vm.videos.filter { !$0.isShort }
     }
 
     // MARK: - Grid layouts
@@ -175,7 +251,7 @@ public struct ChannelView: View {
                                 #endif
                             }
                             .onAppear {
-                                if video.id == vm.videos.last?.id { vm.loadMore() }
+                                if video.id == videos.last?.id { vm.loadMore() }
                             }
                         Divider().padding(.horizontal)
                     }
@@ -200,7 +276,7 @@ public struct ChannelView: View {
                             }
                         }
                         .onAppear {
-                            if rowVideos.last?.id == vm.videos.last?.id { vm.loadMore() }
+                            if rowVideos.last?.id == videos.last?.id { vm.loadMore() }
                         }
                     }
                 }
@@ -221,7 +297,7 @@ public struct ChannelView: View {
                                 #endif
                             }
                             .onAppear {
-                                if video.id == vm.videos.last?.id { vm.loadMore() }
+                                if video.id == videos.last?.id { vm.loadMore() }
                             }
                     }
                 }
@@ -230,24 +306,6 @@ public struct ChannelView: View {
                 #endif
             }
         }
-    }
-
-    private func shortsGrid(_ videos: [Video]) -> some View {
-        let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
-        return LazyVGrid(columns: columns, spacing: 8) {
-            ForEach(videos) { video in
-                VideoCardView(video: video)
-                    .aspectRatio(9 / 16, contentMode: .fit)
-                    .onTapGesture { selectShort(video, from: videos) }
-            }
-        }
-        .padding(.horizontal)
-        .accessibilityIdentifier("channel.videoGrid")
-    }
-
-    private func selectShort(_ video: Video, from videos: [Video]) {
-        let idx = videos.firstIndex(where: { $0.id == video.id }) ?? 0
-        shortsPresentation = ShortsPresentation(videos: videos, startIndex: idx)
     }
 
     private func toggleSponsorBlockExclusion(for channel: Channel) {

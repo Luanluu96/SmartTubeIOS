@@ -45,14 +45,23 @@ extension InnerTubeAPI {
     }
 
     public func fetchChannelVideos(channelId: String, continuationToken: String? = nil) async throws -> VideoGroup {
+        try await fetchChannelTab(
+            channelId: channelId, params: "EgZ2aWRlb3PyBgQKAjoA", continuationToken: continuationToken)
+    }
+
+    public func fetchChannelTab(
+        channelId: String, params: String?, continuationToken: String? = nil
+    ) async throws -> VideoGroup {
         var body = makeBody(client: webClientContext, continuationToken: continuationToken)
         if continuationToken == nil {
             body["browseId"] = channelId
-            body["params"] = "EgZ2aWRlb3PyBgQKAjoA"  // "Videos" tab parameter
+            if let params, !params.isEmpty {
+                body["params"] = params
+            }
         }
-        let videosParams = (body["params"] as? String) ?? "nil"
+        let tabParams = (body["params"] as? String) ?? "nil"
         tubeLog.notice(
-            "fetchChannelVideos browseId=\(channelId, privacy: .public) hasContinuation=\(continuationToken != nil, privacy: .public) params=\(videosParams, privacy: .public)"
+            "fetchChannelTab browseId=\(channelId, privacy: .public) hasContinuation=\(continuationToken != nil, privacy: .public) params=\(tabParams, privacy: .public)"
         )
         let data = try await post(endpoint: "browse", body: body)
         return try parseVideoGroup(from: data, title: nil)
@@ -221,15 +230,47 @@ extension InnerTubeAPI {
             return channelId
         }()
 
+        let tabs = parseChannelTabs(from: json).filter { !$0.isShorts }
         let channel = Channel(
             id: resolvedChannelId,
             title: title,
             description: description,
             thumbnailURL: thumbURL,
-            subscriberCount: subscribers
+            subscriberCount: subscribers,
+            tabs: tabs
         )
         let videoGroup = try parseVideoGroup(from: json, title: title)
         return (channel, videoGroup)
+    }
+
+    /// Extracts channel category tabs from `twoColumnBrowseResultsRenderer.tabs`,
+    /// skipping non-browse tabs (such as the inline search box `expandableTabRenderer`).
+    private func parseChannelTabs(from json: [String: Any]) -> [ChannelTab] {
+        guard
+            let contents = json["contents"] as? [String: Any],
+            let twoColumn = contents["twoColumnBrowseResultsRenderer"] as? [String: Any],
+            let rawTabs = twoColumn["tabs"] as? [[String: Any]]
+        else { return [] }
+
+        var tabs: [ChannelTab] = []
+        var seenIds = Set<String>()
+        for entry in rawTabs {
+            guard let tabRenderer = entry["tabRenderer"] as? [String: Any],
+                let title = tabRenderer["title"] as? String, !title.isEmpty
+            else { continue }
+
+            let isSelected = tabRenderer["selected"] as? Bool ?? false
+            let browseEndpoint = (tabRenderer["endpoint"] as? [String: Any])?["browseEndpoint"] as? [String: Any]
+            // Skip external-URL-only tabs (e.g. Store) that have no browseEndpoint and aren't selected.
+            guard browseEndpoint != nil || isSelected else { continue }
+
+            let params = browseEndpoint?["params"] as? String
+            let tab = ChannelTab(title: title, params: params, isSelected: isSelected)
+            if seenIds.insert(tab.id).inserted {
+                tabs.append(tab)
+            }
+        }
+        return tabs
     }
 
     // MARK: – Guide channels parser (/guide endpoint)
@@ -330,7 +371,7 @@ extension InnerTubeAPI {
     //
     // Handles channelRenderer, gridChannelRenderer, compactChannelRenderer, and
     // TVHTML5 tileRenderer with TILE_CONTENT_TYPE_CHANNEL.
-    private func parseChannelRenderers(from json: [String: Any]) -> [Channel] {
+    func parseChannelRenderers(from json: [String: Any]) -> [Channel] {
         var channels: [Channel] = []
         var seen = Set<String>()
         // Collect all distinct renderer key names encountered for diagnostics
@@ -357,7 +398,10 @@ extension InnerTubeAPI {
                 as? [String: Any]
             let secondaryThumb = (ctsr?["thumbnail"] as? [String: Any])?["thumbnails"] as? [[String: Any]]
             let thumbSources: [[String: Any]]? = primaryThumb ?? secondaryThumb
-            let thumbURL = thumbSources?.last.flatMap { $0["url"] as? String }.flatMap { URL(string: $0) }
+            let thumbURL = thumbSources?.last
+                .flatMap { $0["url"] as? String }
+                .map { $0.hasPrefix("//") ? "https:" + $0 : $0 }
+                .flatMap { URL(string: $0) }
 
             let subscriberCount =
                 (renderer["subscriberCountText"] as? [String: Any])

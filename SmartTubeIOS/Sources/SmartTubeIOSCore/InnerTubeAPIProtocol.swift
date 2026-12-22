@@ -37,9 +37,11 @@ public protocol InnerTubeAPIProtocol: AnyObject, Sendable {
     func fetchChannelThumbnailURL(channelId: String) async throws -> URL?
     func fetchChannel(channelId: String) async throws -> (channel: Channel, videos: VideoGroup)
     func fetchChannelVideos(channelId: String, continuationToken: String?) async throws -> VideoGroup
+    func fetchChannelTab(channelId: String, params: String?, continuationToken: String?) async throws -> VideoGroup
 
     // MARK: Search
     func search(query: String, continuationToken: String?, filter: SearchFilter) async throws -> VideoGroup
+    func searchResults(query: String, continuationToken: String?, filter: SearchFilter) async throws -> SearchResult
     func fetchSearchSuggestions(query: String) async throws -> [String]
 
     // MARK: Playlist
@@ -84,6 +86,21 @@ public extension InnerTubeAPIProtocol {
     /// Searches using default filter and no continuation.
     func search(query: String) async throws -> VideoGroup {
         try await search(query: query, continuationToken: nil, filter: .default)
+    }
+
+    /// Searches returning both channels and videos. Defaults to wrapping `search(...)` with no channels.
+    func searchResults(
+        query: String,
+        continuationToken: String? = nil,
+        filter: SearchFilter = .default
+    ) async throws -> SearchResult {
+        let group = try await search(query: query, continuationToken: continuationToken, filter: filter)
+        return SearchResult(
+            videos: group.videos,
+            channels: [],
+            query: query,
+            nextPageToken: group.nextPageToken
+        )
     }
 }
 

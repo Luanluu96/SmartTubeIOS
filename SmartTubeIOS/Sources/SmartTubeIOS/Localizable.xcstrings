@@ -405,6 +405,16 @@
         }
       }
     },
+    "%@%llds" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@%2$llds"
+          }
+        }
+      }
+    },
     "%lld" : {
       "localizations" : {
         "ar" : {
@@ -1942,6 +1952,9 @@
           }
         }
       }
+    },
+    "Accent Color" : {
+
     },
     "Account" : {
       "comment" : "Settings section header; also sidebar account label fallback",
@@ -4041,6 +4054,9 @@
         }
       }
     },
+    "Blue" : {
+
+    },
     "Cancel" : {
       "comment" : "Generic cancel button used throughout the app",
       "extractionState" : "manual",
@@ -4331,6 +4347,9 @@
           }
         }
       }
+    },
+    "Channels" : {
+
     },
     "Chapters" : {
 
@@ -4908,6 +4927,12 @@
         }
       }
     },
+    "Columns (Landscape)" : {
+
+    },
+    "Columns (Portrait)" : {
+
+    },
     "Comments" : {
       "comment" : "Player more-menu label and comments sheet header",
       "extractionState" : "manual",
@@ -5003,6 +5028,9 @@
           }
         }
       }
+    },
+    "Compact" : {
+
     },
     "Compact Thumbnails" : {
       "comment" : "Settings toggle for compact video thumbnail layout",
@@ -5296,6 +5324,9 @@
 
     },
     "Could Not Load Playlists" : {
+
+    },
+    "Could not load the channels of this account." : {
 
     },
     "Could Not Remove" : {
@@ -5679,6 +5710,9 @@
           }
         }
       }
+    },
+    "Default" : {
+
     },
     "Default Quality" : {
 
@@ -9586,6 +9620,12 @@
         }
       }
     },
+    "Green" : {
+
+    },
+    "Hidden" : {
+
+    },
     "Hide Controls After" : {
       "comment" : "Settings picker label — duration before player controls auto-hide",
       "extractionState" : "manual",
@@ -9775,6 +9815,9 @@
           }
         }
       }
+    },
+    "Hide Most Relevant section" : {
+
     },
     "Hide Shorts" : {
       "comment" : "Settings toggle to hide YouTube Shorts from feeds",
@@ -9967,6 +10010,9 @@
       }
     },
     "Hide Watched Videos" : {
+
+    },
+    "High Resolution" : {
 
     },
     "Highlight" : {
@@ -10445,6 +10491,9 @@
           }
         }
       }
+    },
+    "Indigo" : {
+
     },
     "Interaction Reminder" : {
       "comment" : "SponsorBlock category display name",
@@ -12164,6 +12213,9 @@
         }
       }
     },
+    "Mint" : {
+
+    },
     "Missing playlist entry information for \"%@\"." : {
 
     },
@@ -12456,7 +12508,13 @@
         }
       }
     },
+    "No Channels" : {
+
+    },
     "No chapters available." : {
+
+    },
+    "No Comments" : {
 
     },
     "No comments available." : {
@@ -13034,6 +13092,9 @@
         }
       }
     },
+    "No Videos" : {
+
+    },
     "No videos in this playlist" : {
       "comment" : "Playlist view empty state",
       "extractionState" : "manual",
@@ -13129,6 +13190,9 @@
           }
         }
       }
+    },
+    "No watch history yet" : {
+
     },
     "Normal" : {
       "comment" : "Playback speed picker option for 1× speed",
@@ -13413,6 +13477,9 @@
           }
         }
       }
+    },
+    "Not Signed In" : {
+
     },
     "Nothing" : {
       "comment" : "SponsorBlock action option — play segment without action",
@@ -14370,6 +14437,9 @@
         }
       }
     },
+    "Options" : {
+
+    },
     "Or scan from another device" : {
       "comment" : "Sign-in activation screen divider label separating the primary link button from the QR code",
       "extractionState" : "manual",
@@ -14465,6 +14535,9 @@
           }
         }
       }
+    },
+    "Orange" : {
+
     },
     "Original" : {
       "comment" : "Audio track label for the original audio track",
@@ -15133,6 +15206,9 @@
           }
         }
       }
+    },
+    "Pink" : {
+
     },
     "Play Incognito" : {
 
@@ -16181,6 +16257,12 @@
         }
       }
     },
+    "Primary account" : {
+
+    },
+    "Purple" : {
+
+    },
     "Quality" : {
       "comment" : "Player more-menu label and quality-picker header",
       "extractionState" : "manual",
@@ -16562,6 +16644,9 @@
           }
         }
       }
+    },
+    "Red" : {
+
     },
     "Refresh" : {
       "comment" : "Button to reload an empty feed",
@@ -21260,6 +21345,12 @@
         }
       }
     },
+    "Sign in to switch between your channels." : {
+
+    },
+    "Sign in to sync your channels and watch history." : {
+
+    },
     "Sign in with Google" : {
       "comment" : "Settings button when user is not signed in",
       "extractionState" : "manual",
@@ -22600,6 +22691,9 @@
         }
       }
     },
+    "Standard" : {
+
+    },
     "Stats for Nerds" : {
       "localizations" : {
         "ar" : {
@@ -23456,6 +23550,9 @@
         }
       }
     },
+    "Teal" : {
+
+    },
     "Thanks for the feedback — this segment has been reported to SponsorBlock." : {
 
     },
@@ -23557,6 +23654,9 @@
           }
         }
       }
+    },
+    "This category has no videos." : {
+
     },
     "This month" : {
       "comment" : "Upload date search filter option",
@@ -23939,6 +24039,9 @@
           }
         }
       }
+    },
+    "Thumbnails" : {
+
     },
     "Today" : {
       "comment" : "Upload date search filter option",
@@ -24798,6 +24901,9 @@
         }
       }
     },
+    "Up Next" : {
+
+    },
     "Upload date" : {
       "comment" : "Search filter section header; also a sort order option",
       "extractionState" : "manual",
@@ -24991,6 +25097,7 @@
       }
     },
     "Uses YouTube's official embedded player instead of the direct stream pipeline. Quality selection and downloads are unavailable. Ads will play. Useful for videos that refuse to play via the standard path." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -25560,6 +25667,12 @@
         }
       }
     },
+    "Videos" : {
+
+    },
+    "View All" : {
+
+    },
     "View count" : {
       "comment" : "Search sort order option",
       "extractionState" : "manual",
@@ -25751,6 +25864,9 @@
           }
         }
       }
+    },
+    "Visible — drag to reorder" : {
+
     },
     "Visible Sections" : {
       "comment" : "Settings navigation link and navigation title for section visibility settings",
@@ -26040,6 +26156,9 @@
         }
       }
     },
+    "Watch history is disabled" : {
+
+    },
     "Watch history is saved on this device. SmartTube also tries to report watches to your YouTube account, but YouTube may not always record them." : {
 
     },
@@ -26047,6 +26166,9 @@
 
     },
     "When a PIN is set, it must be entered every time this Settings screen is opened." : {
+
+    },
+    "Yellow" : {
 
     },
     "Your Google account is required." : {
@@ -26240,6 +26362,9 @@
           }
         }
       }
+    },
+    "YouTube channel" : {
+
     },
     "YouTube RSS feed URLs look like:\n**youtube.com/feeds/videos.xml?channel_id=…**\n\nYou can also find a channel's RSS feed via their channel page URL." : {
       "localizations" : {

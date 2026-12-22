@@ -449,14 +449,19 @@ public final class BrowseViewModel {
                 if !Task.isCancelled {
                     isAuthRequired = group.videos.isEmpty
                     mostRelevantVideos = group.videos.filter(\.isMostRelevant)
-                    let initialLoad = group.videos.map {"id=\($0.id),isMostRelevant=\($0.isMostRelevant),isShort=\($0.isShort)"}
+                    let initialLoad = group.videos.map {
+                        "id=\($0.id),isMostRelevant=\($0.isMostRelevant),isShort=\($0.isShort)"
+                    }
                     browseLog.debug("fetchSectionBody fetchSubscriptions initialLoad=\(initialLoad)")
                     let hideMostRelevantSection = settingsProvider?.hideMostRelevantSection ?? false
                     var deduped = group
-                    deduped.videos = hideMostRelevantSection
+                    deduped.videos =
+                        hideMostRelevantSection
                         ? group.videos.filter { !$0.isMostRelevant }
                         : deduplicated(group.videos)
-                    deduped.videos = deduped.videos.sorted { ($0.publishedAt ?? .distantPast) > ($1.publishedAt ?? .distantPast) }
+                    deduped.videos = deduped.videos.sorted {
+                        ($0.publishedAt ?? .distantPast) > ($1.publishedAt ?? .distantPast)
+                    }
                     videoGroups = deduped.videos.isEmpty ? [] : [deduped]
                 }
             } else {
@@ -676,7 +681,9 @@ public final class BrowseViewModel {
                 if Task.isCancelled {
                     browseLog.notice("fetchNextPage cancelled: section=\(section.title)")
                 } else {
-                    let subs = group.videos.map {"id=\($0.id),isMostRelevant=\($0.isMostRelevant),isShort=\($0.isShort)"}
+                    let subs = group.videos.map {
+                        "id=\($0.id),isMostRelevant=\($0.isMostRelevant),isShort=\($0.isShort)"
+                    }
                     browseLog.notice(
                         "fetchNextPage success: section=\(section.title) newVideos=\(subs) nextToken=\(group.nextPageToken != nil)"
                     )
@@ -695,7 +702,8 @@ public final class BrowseViewModel {
                         // When hideMostRelevantSection is enabled, allow the insertion of most relevant videos
                         // when retrieved from pagination requests to preserver order, otherwise dedup as normal
                         // since they might already have been fetched in the in first page load in the most relevant shelf
-                        var seenIds = (settingsProvider?.hideMostRelevantSection ?? false)
+                        var seenIds =
+                            (settingsProvider?.hideMostRelevantSection ?? false)
                             ? firstGroupIDs.subtracting(mostRelevantIDs)
                             : firstGroupIDs
                         let newVideos = group.videos.filter { seenIds.insert($0.id).inserted }

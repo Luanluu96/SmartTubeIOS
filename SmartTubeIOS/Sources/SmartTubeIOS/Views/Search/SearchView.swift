@@ -29,7 +29,7 @@ public struct SearchView: View {
             }
             Group {
                 #if os(tvOS)
-                if vm.isLoading || !vm.results.isEmpty {
+                if vm.isLoading || !vm.results.isEmpty || !vm.channels.isEmpty {
                     resultsView
                 } else if vm.query.isEmpty {
                     suggestionsListView
@@ -39,7 +39,7 @@ public struct SearchView: View {
                 #else
                 if isSearchFocused {
                     suggestionsListView
-                } else if vm.isLoading || !vm.results.isEmpty {
+                } else if vm.isLoading || !vm.results.isEmpty || !vm.channels.isEmpty {
                     resultsView
                 } else if !vm.query.isEmpty {
                     noResultsView
@@ -96,7 +96,7 @@ public struct SearchView: View {
                 }
             if !vm.query.isEmpty {
                 Button {
-                    vm.query = ""
+                    vm.clearSearch()
                 } label: {
                     Image(systemName: AppSymbol.xmarkCircle)
                         .foregroundStyle(.secondary)
@@ -176,27 +176,39 @@ public struct SearchView: View {
             .filter { !hideLiveShorts || !($0.isLive && $0.isShort) }
             .filter { !hideVideoPremieres || !$0.isUpcoming }
         return ScrollView {
-            if vm.isLoading && vm.results.isEmpty {
+            if vm.isLoading && vm.results.isEmpty && vm.channels.isEmpty {
                 ProgressView().frame(maxWidth: .infinity).padding()
             }
-            VideoGridSection(
-                videos: displayResults,
-                onSelect: { video in
-                    let captured = displayResults
-                    Task { @MainActor in
-                        await CurrentQueueStore.shared.replaceAll(with: captured)
-                        let startIdx = captured.firstIndex(where: { $0.id == video.id }) ?? 0
-                        let toPlay = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
-                        #if os(iOS)
-                        playerRouter.open(video: toPlay, api: api)
-                        #else
-                        selectedVideo = toPlay
-                        #endif
-                    }
-                },
-                loadMore: vm.loadMore
-            )
-            if vm.isLoading && !vm.results.isEmpty {
+            if !vm.channels.isEmpty {
+                channelsSection
+            }
+            if !displayResults.isEmpty {
+                if !vm.channels.isEmpty {
+                    Text("Videos")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal)
+                        .padding(.top, 8)
+                }
+                VideoGridSection(
+                    videos: displayResults,
+                    onSelect: { video in
+                        let captured = displayResults
+                        Task { @MainActor in
+                            await CurrentQueueStore.shared.replaceAll(with: captured)
+                            let startIdx = captured.firstIndex(where: { $0.id == video.id }) ?? 0
+                            let toPlay = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
+                            #if os(iOS)
+                            playerRouter.open(video: toPlay, api: api)
+                            #else
+                            selectedVideo = toPlay
+                            #endif
+                        }
+                    },
+                    loadMore: vm.loadMore
+                )
+            }
+            if vm.isLoading && (!vm.results.isEmpty || !vm.channels.isEmpty) {
                 ProgressView().frame(maxWidth: .infinity).padding()
             }
         }
@@ -206,6 +218,48 @@ public struct SearchView: View {
         .contentShape(Rectangle())
         .onTapGesture { isSearchFocused = false }
         #endif
+    }
+
+    private var channelsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Channels")
+                .font(.headline)
+                .padding(.horizontal)
+                .padding(.top, 8)
+            #if os(tvOS)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 24) {
+                    ForEach(vm.channels) { channel in
+                        channelCardButton(channel)
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+            }
+            .focusSection()
+            #else
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(vm.channels) { channel in
+                        channelCardButton(channel)
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 4)
+            }
+            #endif
+        }
+        .accessibilityIdentifier("search.channels")
+    }
+
+    private func channelCardButton(_ channel: Channel) -> some View {
+        Button {
+            channelDestination = ChannelDestination(channelId: channel.id)
+        } label: {
+            SearchChannelCard(channel: channel)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("search.channel.\(channel.id)")
     }
 
     // MARK: - Suggestions list (history + recommended/live)
@@ -326,6 +380,72 @@ public struct SearchView: View {
         .contentShape(Rectangle())
         .onTapGesture { isSearchFocused = false }
         #endif
+    }
+}
+
+// MARK: - SearchChannelCard
+
+private struct SearchChannelCard: View {
+    let channel: Channel
+
+    #if os(tvOS)
+    private let avatarSize: CGFloat = 88
+    private let cardWidth: CGFloat = 160
+    #else
+    private let avatarSize: CGFloat = 60
+    private let cardWidth: CGFloat = 104
+    #endif
+
+    var body: some View {
+        VStack(spacing: 6) {
+            avatar
+            Text(channel.title.isEmpty ? "Unknown channel" : channel.title)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.primary)
+            if let count = channel.subscriberCount, !count.isEmpty {
+                Text(count)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(width: cardWidth)
+        .padding(.vertical, 8)
+        .padding(.horizontal, 6)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder
+    private var avatar: some View {
+        if let url = channel.thumbnailURL {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let img):
+                    img.resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: avatarSize, height: avatarSize)
+                        .clipShape(Circle())
+                default:
+                    avatarPlaceholder
+                }
+            }
+            .frame(width: avatarSize, height: avatarSize)
+        } else {
+            avatarPlaceholder
+        }
+    }
+
+    private var avatarPlaceholder: some View {
+        Circle()
+            .fill(Color.secondary.opacity(0.2))
+            .frame(width: avatarSize, height: avatarSize)
+            .overlay(
+                Image(systemName: AppSymbol.personCircle)
+                    .font(.title2)
+                    .foregroundStyle(.secondary)
+            )
     }
 }
 

@@ -37,6 +37,12 @@ extension TOSPlayerViewModel {
             surfaceTapControlsVisible = visible
             surfaceTapRevision += 1
 
+        case "openSettingsSheet":
+            openSettingsSheetRevision += 1
+
+        case "toggleFullscreen":
+            toggleFullscreenRevision += 1
+
         case "ping":
             tosLog.notice("[ytCallback] JS<->Swift bridge ping received")
             CFNotificationCenterPostNotification(
@@ -83,7 +89,14 @@ extension TOSPlayerViewModel {
             // stateDetectionJS), so calling it again from Swift would be a no-op or
             // could interrupt the stream seek in progress.
             sponsorTask = Task { await self.fetchSponsorSegments() }
-            navigationTask = Task { await self.fetchRelatedVideos() }
+            // Defer suggestions until the video is actively playing (timeadvanced),
+            // with a 3s fallback if playback is paused/delayed at startup.
+            relatedVideosFallbackTask?.cancel()
+            relatedVideosFallbackTask = Task(priority: .utility) { [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled else { return }
+                await MainActor.run { self?.startRelatedVideosFetchIfNeeded() }
+            }
             beginWatchtimeTracking()
             // Apply the user's saved playback-speed preference — parity with
             // PlaybackViewModel+Loading's `player.rate = Float(settings.playbackSpeed)`
@@ -240,6 +253,7 @@ extension TOSPlayerViewModel {
             // so the two signals share the same notion of "actually playing".
             if !hasReceivedTimeAdvanced, newState == .playing, t > 0.1 {
                 hasReceivedTimeAdvanced = true
+                startRelatedVideosFetchIfNeeded()
                 tosLog.notice(
                     "[ytCallback] 🎬 time advanced — t=\(t, format: .fixed(precision: 2))s, state=\(s) — firing timeadvanced notification"
                 )
@@ -306,6 +320,9 @@ extension TOSPlayerViewModel {
         let wasKnown = duration > 0
         duration = value
         guard !wasKnown else { return }
+        #if os(iOS)
+        updateNowPlayingInfo()
+        #endif
         CFNotificationCenterPostNotification(
             CFNotificationCenterGetDarwinNotifyCenter(),
             CFNotificationName("com.void.smarttube.tosplayer.durationknown" as CFString),

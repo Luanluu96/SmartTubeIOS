@@ -132,6 +132,31 @@ extension InnerTubeAPI {
         continuationToken: String? = nil,
         filter: SearchFilter = .default
     ) async throws -> VideoGroup {
+        let data = try await fetchSearchPayload(query: query, continuationToken: continuationToken, filter: filter)
+        return try parseVideoGroup(from: data, title: "Search: \(query)")
+    }
+
+    public func searchResults(
+        query: String,
+        continuationToken: String? = nil,
+        filter: SearchFilter = .default
+    ) async throws -> SearchResult {
+        let data = try await fetchSearchPayload(query: query, continuationToken: continuationToken, filter: filter)
+        let group = try parseVideoGroup(from: data, title: "Search: \(query)")
+        let channels = parseChannelRenderers(from: data)
+        return SearchResult(
+            videos: group.videos,
+            channels: channels,
+            query: query,
+            nextPageToken: group.nextPageToken
+        )
+    }
+
+    private func fetchSearchPayload(
+        query: String,
+        continuationToken: String?,
+        filter: SearchFilter
+    ) async throws -> [String: Any] {
         var body = makeBody(client: webClientContext, continuationToken: continuationToken)
         if continuationToken == nil {
             body["query"] = query
@@ -156,7 +181,7 @@ extension InnerTubeAPI {
                 )
             }
         }
-        return try parseVideoGroup(from: data, title: "Search: \(query)")
+        return data
     }
 
     public func fetchSearchSuggestions(query: String) async throws -> [String] {

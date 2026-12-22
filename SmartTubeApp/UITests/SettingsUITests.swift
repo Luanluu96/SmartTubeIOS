@@ -30,7 +30,7 @@ final class SettingsUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["--uitesting", "--uitesting-reset-settings", "--uitesting-sign-out"]
         app.launch()
-        UITestHelpers.tapTab(named: "Settings", in: app)
+        UITestHelpers.tapTab(named: "Account", in: app)
         let signInPredicate = NSPredicate(
             format: "identifier == 'settings.signInButton' OR label == 'Sign in with Google'")
         let signInEl = app.descendants(matching: .any).matching(signInPredicate).firstMatch

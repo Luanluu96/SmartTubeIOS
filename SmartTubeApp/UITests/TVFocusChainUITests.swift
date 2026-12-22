@@ -367,14 +367,14 @@ final class TVFocusChainUITests: XCTestCase {
         for _ in 0..<15 { remote.press(.up) }
         Thread.sleep(forTimeInterval: 1.0)
 
-        let settingsTabButton = app.buttons["Settings"].firstMatch
+        let settingsTabButton = app.buttons["Account"].firstMatch
         XCTAssertTrue(
             settingsTabButton.waitForExistence(timeout: 5),
-            "Settings tab bar button must exist after scroll-down-then-up"
+            "Account tab bar button must exist after scroll-down-then-up"
         )
         XCTAssertTrue(
             settingsTabButton.isHittable,
-            "Settings tab bar button must be hittable after scroll-down-then-up — regression for issue #102 / gh-34"
+            "Account tab bar button must be hittable after scroll-down-then-up — regression for issue #102 / gh-34"
         )
     }
 }

@@ -79,7 +79,7 @@ struct MostRelevantVideoParsingTests {
         #expect(videos.count == 2)
         #expect(videos.map(\.isMostRelevant) == [true, true])
     }
-    
+
     @Test("marks videos from a shelf whose tile count is not three as most relevant")
     func marksNonThreeTileShelfVideosIsMostRelevant() async {
         let tiles: [[String: Any]] = (1...4).map { index in
@@ -116,7 +116,7 @@ struct MostRelevantVideoParsingTests {
         #expect(videos.count == 4)
         #expect(videos.map(\.isMostRelevant) == [true, true, true, true])
     }
-    
+
     @Test("marks videos from a multiple shelfs")
     func marksIsMostRelevantFromMutltipleShelfs() async {
         let mostRelevantTiles: [[String: Any]] = (1...4).map { index in
@@ -160,7 +160,7 @@ struct MostRelevantVideoParsingTests {
                                     "horizontalListRenderer": ["items": regularTiles]
                                 ]
                             ]
-                        ]
+                        ],
                     ]
                 ]
             ]
@@ -216,7 +216,10 @@ struct MostRelevantVideoParsingTests {
         let rows = await InnerTubeAPI().parseVideoGroupRowsForTesting(response)
         let videos = rows.flatMap(\.videos)
 
-        #expect(videos.map(\.id) == ["shared-video", "first-2", "first-3", "first-4", "shared-video", "second-2", "second-3"])
+        #expect(
+            videos.map(\.id) == [
+                "shared-video", "first-2", "first-3", "first-4", "shared-video", "second-2", "second-3",
+            ])
         #expect(videos.map(\.isMostRelevant) == [true, true, true, true, false, false, false])
     }
 }

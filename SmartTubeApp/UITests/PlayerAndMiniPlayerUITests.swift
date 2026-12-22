@@ -250,7 +250,7 @@ final class PlayerAndMiniPlayerUITests: XCTestCase {
         guard miniPlayerBar.waitForExistence(timeout: 5) else {
             try captureAndSkip("miniPlayer.bar not found — mini-player may not be active in this environment", in: app)
         }
-        for tab in ["Search", "Library", "Settings", "Home"] {
+        for tab in ["Search", "Library", "Account", "Home"] {
             UITestHelpers.tapTab(named: tab, in: app)
             Thread.sleep(forTimeInterval: 0.5)
             XCTAssertTrue(

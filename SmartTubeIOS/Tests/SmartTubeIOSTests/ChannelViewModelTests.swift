@@ -99,4 +99,45 @@ struct ChannelViewModelTests {
         #expect(vm.shorts.map(\.id) == ["homeShort1"])
         #expect(vm.error == nil)
     }
+
+    @Test("Dynamic channel tabs exclude Shorts and load/paginate selected category")
+    func dynamicChannelTabsExcludeShortsAndLoadCategory() async {
+        let homeTab = ChannelTab(title: "Home", params: "homeParams", isSelected: true)
+        let videosTab = ChannelTab(title: "Videos", params: "EgZ2aWRlb3PyBgQKAjoA")
+        let shortsTab = ChannelTab(title: "Shorts", params: "EgZzaG9ydHPyBgUKA5oBAA%3D%3D")
+        let liveTab = ChannelTab(title: "Live", params: "liveParams")
+        let playlistsTab = ChannelTab(title: "Playlists", params: "playlistsParams")
+
+        let mock = MockInnerTubeAPI()
+        mock.channelResult = (
+            Channel(id: "UCchannel", title: "Channel", tabs: [homeTab, videosTab, shortsTab, liveTab, playlistsTab]),
+            VideoGroup(title: "Home", videos: [video("home1")])
+        )
+        mock.channelVideosResult = VideoGroup(title: "Videos", videos: [video("vid1")])
+        mock.channelTabResults["liveParams"] = VideoGroup(
+            title: "Live", videos: [video("live1")], nextPageToken: "live_p2")
+
+        let vm = ChannelViewModel(api: mock)
+        await vm.loadAsync(channelId: "UCchannel")
+
+        #expect(vm.tabs.map(\.title) == ["Home", "Videos", "Live", "Playlists"])
+        #expect(vm.selectedTab == videosTab)
+        #expect(vm.videos.map(\.id) == ["vid1"])
+
+        await vm.selectTabAsync(liveTab)
+        #expect(vm.selectedTab == liveTab)
+        #expect(vm.videos.map(\.id) == ["live1"])
+
+        mock.channelTabResults["liveParams"] = VideoGroup(title: "Live", videos: [video("live2")])
+        await vm.loadMoreAsync()
+        #expect(vm.videos.map(\.id) == ["live1", "live2"])
+        #expect(mock.calls.last?.args == ["UCchannel", "liveParams", "live_p2"])
+
+        // Switching back to Videos uses cached videos without re-fetching.
+        let callCountBefore = mock.calls.count
+        await vm.selectTabAsync(videosTab)
+        #expect(vm.selectedTab == videosTab)
+        #expect(vm.videos.map(\.id) == ["vid1"])
+        #expect(mock.calls.count == callCountBefore)
+    }
 }

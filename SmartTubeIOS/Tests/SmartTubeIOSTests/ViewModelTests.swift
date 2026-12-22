@@ -46,7 +46,9 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
     var channelVideosResult: VideoGroup = VideoGroup(title: "ChVideos", videos: [])
     /// Thrown only by `fetchChannelVideos`, so a test can fail the Videos tab while Home succeeds.
     var channelVideosError: Error?
+    var channelTabResults: [String: VideoGroup] = [:]
     var searchResult: VideoGroup = VideoGroup(title: "Search", videos: [])
+    var searchChannelResults: [Channel] = []
     var suggestionsResult: [String] = []
     var playlistVideosResult: VideoGroup = VideoGroup(title: "Playlist", videos: [])
     var errorToThrow: Error? = nil
@@ -157,10 +159,29 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
         return channelVideosResult
     }
 
+    func fetchChannelTab(channelId: String, params: String?, continuationToken: String?) async throws -> VideoGroup {
+        calls.append(Call(method: "fetchChannelTab", args: [channelId, params ?? "nil", continuationToken ?? "nil"]))
+        if let e = errorToThrow { throw e }
+        if let params, let result = channelTabResults[params] {
+            return result
+        }
+        return channelVideosResult
+    }
+
     func search(query: String, continuationToken: String?, filter: SearchFilter) async throws -> VideoGroup {
         calls.append(Call(method: "search", args: [query, continuationToken ?? "nil"]))
         if let e = errorToThrow { throw e }
         return searchResult
+    }
+
+    func searchResults(query: String, continuationToken: String?, filter: SearchFilter) async throws -> SearchResult {
+        let group = try await search(query: query, continuationToken: continuationToken, filter: filter)
+        return SearchResult(
+            videos: group.videos,
+            channels: searchChannelResults,
+            query: query,
+            nextPageToken: group.nextPageToken
+        )
     }
 
     func fetchSearchSuggestions(query: String) async throws -> [String] {
@@ -895,6 +916,81 @@ struct SearchViewModelTests {
 
         let afterCount = mock.calls.filter { $0.method == "search" }.count
         #expect(afterCount > beforeCount)
+    }
+
+    @Test("search() populates channels alongside video results")
+    func searchPopulatesChannels() async {
+        let mock = MockInnerTubeAPI()
+        mock.searchChannelResults = [
+            Channel(id: "UC111", title: "Swift Channel", subscriberCount: "100K subscribers"),
+            Channel(id: "UC222", title: "iOS Dev", subscriberCount: "50K subscribers"),
+        ]
+        mock.searchResult = VideoGroup(title: "Results", videos: [makeVideo("vid_AAAAAAA")])
+
+        let vm = makeSearchViewModel(api: mock)
+        vm.query = "swift"
+        vm.search()
+        await waitForTasks()
+
+        #expect(vm.channels.count == 2)
+        #expect(vm.channels[0].id == "UC111")
+        #expect(vm.channels[1].id == "UC222")
+        #expect(vm.results.count == 1)
+    }
+
+    @Test("loadMore() deduplicates channels across pages")
+    func loadMoreDeduplicatesChannels() async {
+        let mock = MockInnerTubeAPI()
+        mock.searchChannelResults = [Channel(id: "UC111", title: "Channel 1")]
+        mock.searchResult = VideoGroup(title: "R", videos: [makeVideo("p1_0000001")], nextPageToken: "tok")
+
+        let vm = makeSearchViewModel(api: mock)
+        vm.query = "swift"
+        vm.search()
+        await waitForTasks()
+
+        mock.searchChannelResults = [
+            Channel(id: "UC111", title: "Channel 1"),
+            Channel(id: "UC222", title: "Channel 2"),
+        ]
+        mock.searchResult = VideoGroup(title: "R", videos: [makeVideo("p2_0000002")])
+        vm.loadMore()
+        await waitForTasks()
+
+        #expect(vm.channels.map(\.id) == ["UC111", "UC222"])
+        #expect(vm.results.count == 2)
+    }
+
+    @Test("clearSearch() resets query, results, channels, filter, and pagination")
+    func clearSearchResetsState() async {
+        let mock = MockInnerTubeAPI()
+        mock.searchChannelResults = [Channel(id: "UC111", title: "Channel 1")]
+        mock.searchResult = VideoGroup(title: "R", videos: [makeVideo("p1_0000001")], nextPageToken: "tok")
+
+        let vm = makeSearchViewModel(api: mock)
+        var customFilter = SearchFilter()
+        customFilter.sortOrder = .viewCount
+        vm.filter = customFilter
+        vm.query = "swift"
+        vm.search()
+        await waitForTasks()
+
+        #expect(!vm.results.isEmpty)
+        #expect(!vm.channels.isEmpty)
+
+        vm.clearSearch()
+
+        #expect(vm.query.isEmpty)
+        #expect(vm.filter.isDefault)
+        #expect(vm.results.isEmpty)
+        #expect(vm.channels.isEmpty)
+        #expect(!vm.isLoading)
+        #expect(vm.error == nil)
+
+        let callsBefore = mock.calls.count
+        vm.loadMore()
+        await waitForTasks()
+        #expect(mock.calls.count == callsBefore, "Cleared pagination token must not trigger loadMore")
     }
 }
 

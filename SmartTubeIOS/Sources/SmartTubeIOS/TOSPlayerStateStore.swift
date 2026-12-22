@@ -40,6 +40,10 @@ public final class TOSPlayerStateStore {
     /// The video currently loaded or playing. Non-nil when presentation != .hidden.
     public private(set) var currentVideo: Video?
 
+    /// User-forced landscape, preserved across video switches in the suggestions list.
+    /// Reset only when playback is fully stopped (`stop()`).
+    public var isLandscapeLocked = false
+
     // MARK: - Per-video fallback guard
     //
     // When the embed fires a fatal error (embeddingDisabled / notFound), we mark that
@@ -281,6 +285,7 @@ public final class TOSPlayerStateStore {
         vm = nil
         currentVideo = nil
         presentation = .hidden
+        isLandscapeLocked = false
         seenVideoIds = []
         setInactive()
         let action = dismissPlayerAction

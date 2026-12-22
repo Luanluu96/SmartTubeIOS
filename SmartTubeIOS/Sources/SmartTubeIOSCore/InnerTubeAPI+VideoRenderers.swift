@@ -251,9 +251,11 @@ extension InnerTubeAPI {
                             if renderer != nil {
                                 shelfRendererIndex += 1
                             }
-                            let horizontalItems = (renderer?["content"] as? [String: Any])?["horizontalListRenderer"] as? [String: Any]
+                            let horizontalItems =
+                                (renderer?["content"] as? [String: Any])?["horizontalListRenderer"] as? [String: Any]
                             let items = horizontalItems?["items"] as? [[String: Any]]
-                            let isMostRelevant = shelfRendererIndex == 1
+                            let isMostRelevant =
+                                shelfRendererIndex == 1
                                 && items?.count != 3
                                 && items?.allSatisfy { $0["tileRenderer"] is [String: Any] } == true
                             let firstVideoIndex = videos.count
@@ -718,7 +720,8 @@ extension InnerTubeAPI {
                         let text = (lineItem["text"] as? [String: Any]).flatMap { extractText($0) }
                         // Some tile responses encode the line item as a badge instead of text.
                         // Its label is a plain string, which extractText does not handle.
-                        let badgeLabel = ((lineItem["badge"] as? [String: Any])?["metadataBadgeRenderer"]
+                        let badgeLabel =
+                            ((lineItem["badge"] as? [String: Any])?["metadataBadgeRenderer"]
                             as? [String: Any])?["label"] as? String
                         guard let str = text ?? badgeLabel else { continue }
                         if str.lowercased().contains("members only") { return true }

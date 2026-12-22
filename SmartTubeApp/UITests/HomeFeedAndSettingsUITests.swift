@@ -79,7 +79,11 @@ final class HomeFeedAndSettingsUITests: XCTestCase {
     private var app: XCUIApplication { Self.sharedApp }
 
     private func openSettings() {
-        UITestHelpers.tapTab(named: "Settings", in: app)
+        UITestHelpers.tapTab(named: "Account", in: app)
+        let settingsBtn = app.buttons["account.settingsButton"].firstMatch
+        if settingsBtn.waitForExistence(timeout: 5) {
+            settingsBtn.tap()
+        }
     }
 
     /// Collects all currently visible `video.card.*` element identifiers.

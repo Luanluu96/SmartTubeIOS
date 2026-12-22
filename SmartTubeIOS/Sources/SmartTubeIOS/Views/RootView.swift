@@ -43,7 +43,11 @@ public struct RootView: View {
             #endif
         }
         .environment(\.isLandscapeLayout, isLandscapeLayout)
-        .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isLandscapeLayout = $0 }
+        .onGeometryChange(for: Bool.self) {
+            $0.size.width > $0.size.height
+        } action: {
+            isLandscapeLayout = $0
+        }
         .tint(store.settings.accentColor.color)
         .preferredColorScheme(store.settings.themeName.colorScheme)
         #if !os(tvOS) && ENABLE_DOWNLOADS
@@ -103,8 +107,7 @@ public struct RootView: View {
 enum AppSection: String, CaseIterable, Identifiable {
     case home = "Home"
     case search = "Search"
-    case library = "Library"
-    case settings = "Settings"
+    case account = "Account"
 
     var id: String { rawValue }
 
@@ -112,8 +115,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .home: return AppSymbol.home
         case .search: return AppSymbol.search
-        case .library: return AppSymbol.library
-        case .settings: return AppSymbol.settings
+        case .account: return AppSymbol.personCircle
         }
     }
 
@@ -122,10 +124,37 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .home: HomeView(api: api)
         case .search: SearchView()
-        case .library: LibraryView()
-        case .settings: SettingsView()
+        case .account: AccountView()
         }
     }
+}
+
+private struct TabAvatarTaskKey: Equatable {
+    let isSignedIn: Bool
+    let url: URL?
+}
+
+@MainActor
+private func loadCircularTabAvatar(from url: URL, size: CGFloat = 24) async -> Image? {
+    #if canImport(UIKit)
+    guard let (data, _) = try? await URLSession.shared.data(from: url),
+        let source = UIImage(data: data)
+    else { return nil }
+    let format = UIGraphicsImageRendererFormat.default()
+    format.opaque = false
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format)
+    let circular = renderer.image { _ in
+        let rect = CGRect(origin: .zero, size: CGSize(width: size, height: size))
+        UIBezierPath(ovalIn: rect).addClip()
+        let scale = max(size / source.size.width, size / source.size.height)
+        let drawSize = CGSize(width: source.size.width * scale, height: source.size.height * scale)
+        let drawOrigin = CGPoint(x: (size - drawSize.width) / 2, y: (size - drawSize.height) / 2)
+        source.draw(in: CGRect(origin: drawOrigin, size: drawSize))
+    }
+    return Image(uiImage: circular).renderingMode(.original)
+    #else
+    return nil
+    #endif
 }
 
 // MARK: - MainTabView  (iOS / iPadOS)
@@ -144,7 +173,9 @@ struct MainTabView: View {
     @State private var searchVM = SearchViewModel()
     @State private var selectedTab: AppSection = .home
     @State private var tabBarBottomInset: CGFloat = 0
+    @State private var tabAvatarImage: Image?
     @Environment(\.innerTubeAPI) private var api
+    @Environment(AuthService.self) private var auth
     @Environment(SettingsStore.self) private var store
     #if os(iOS)
     @Environment(PlayerStateStore.self) private var playerState
@@ -205,10 +236,29 @@ struct MainTabView: View {
                                 )
                         }
                     }
-                    .tabItem { Label(section.rawValue, systemImage: section.icon) }
+                    .tabItem {
+                        if section == .account, auth.isSignedIn, let avatar = tabAvatarImage {
+                            avatar
+                            Text(section.rawValue)
+                        } else {
+                            Label(section.rawValue, systemImage: section.icon)
+                        }
+                    }
                     .tag(section)
                     .accessibilityIdentifier("tab.\(section.rawValue.lowercased())")
             }
+        }
+        .task(
+            id: TabAvatarTaskKey(
+                isSignedIn: auth.isSignedIn,
+                url: auth.accountAvatarURL ?? auth.activeChannel?.avatarURL
+            )
+        ) {
+            guard auth.isSignedIn, let url = auth.accountAvatarURL ?? auth.activeChannel?.avatarURL else {
+                tabAvatarImage = nil
+                return
+            }
+            tabAvatarImage = await loadCircularTabAvatar(from: url)
         }
         .onPreferenceChange(TabBarBottomInsetKey.self) { tabBarBottomInset = $0 }
         #if os(iOS)
@@ -297,7 +347,8 @@ struct MainTabView: View {
                 // work there. The standard player plays with the app's own sign-in, so
                 // this one error still falls back to it on iOS.
                 if tosState.vm?.playerError == .signInRequired {
-                    rootLog.notice("[RootView] TOS sign-in required for videoId=\(video.id) — opening the standard player")
+                    rootLog.notice(
+                        "[RootView] TOS sign-in required for videoId=\(video.id) — opening the standard player")
                     tosState.markFallback(videoId: video.id)
                     playerRouter.open(video: video, api: api)
                     return
@@ -356,17 +407,36 @@ struct MainTabView: View {
 struct MainTVTabView: View {
     @State private var searchVM = SearchViewModel()
     @State private var selectedTab: AppSection = .home
+    @State private var tabAvatarImage: Image?
     @Environment(\.innerTubeAPI) private var api
+    @Environment(AuthService.self) private var auth
 
     var body: some View {
         TabView(selection: $selectedTab) {
             ForEach(AppSection.allCases) { section in
                 NavigationStack { section.destination(api: api) }
                     .tabItem {
-                        Label(section.rawValue, systemImage: section.icon)
+                        if section == .account, auth.isSignedIn, let avatar = tabAvatarImage {
+                            avatar
+                            Text(section.rawValue)
+                        } else {
+                            Label(section.rawValue, systemImage: section.icon)
+                        }
                     }
                     .tag(section)
             }
+        }
+        .task(
+            id: TabAvatarTaskKey(
+                isSignedIn: auth.isSignedIn,
+                url: auth.accountAvatarURL ?? auth.activeChannel?.avatarURL
+            )
+        ) {
+            guard auth.isSignedIn, let url = auth.accountAvatarURL ?? auth.activeChannel?.avatarURL else {
+                tabAvatarImage = nil
+                return
+            }
+            tabAvatarImage = await loadCircularTabAvatar(from: url, size: 32)
         }
         .environment(searchVM)
         .onReceive(NotificationCenter.default.publisher(for: .activeChannelDidChange)) { _ in
@@ -396,8 +466,25 @@ struct MainSidebarView: View {
         ZStack {
             NavigationSplitView {
                 List(AppSection.allCases, selection: $selectedSection) { section in
-                    Label(section.rawValue, systemImage: section.icon)
+                    if section == .account, auth.isSignedIn {
+                        Label {
+                            Text(section.rawValue)
+                        } icon: {
+                            AsyncImage(url: auth.accountAvatarURL ?? auth.activeChannel?.avatarURL) { phase in
+                                if case .success(let image) = phase {
+                                    image.resizable().scaledToFill()
+                                } else {
+                                    Image(systemName: section.icon)
+                                }
+                            }
+                            .frame(width: 20, height: 20)
+                            .clipShape(Circle())
+                        }
                         .tag(section)
+                    } else {
+                        Label(section.rawValue, systemImage: section.icon)
+                            .tag(section)
+                    }
                 }
                 .navigationTitle("SmartTube")
                 if auth.isSignedIn {

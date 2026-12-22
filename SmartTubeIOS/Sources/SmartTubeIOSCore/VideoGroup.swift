@@ -129,14 +129,46 @@ public struct BrowseSection: Identifiable, Hashable, Sendable {
 public struct SearchResult: Identifiable, Sendable {
     public let id: UUID
     public var videos: [Video]
+    public var channels: [Channel]
     public var query: String
     public var nextPageToken: String?
 
-    public init(id: UUID = UUID(), videos: [Video] = [], query: String, nextPageToken: String? = nil) {
+    public init(
+        id: UUID = UUID(),
+        videos: [Video] = [],
+        channels: [Channel] = [],
+        query: String,
+        nextPageToken: String? = nil
+    ) {
         self.id = id
         self.videos = videos
+        self.channels = channels
         self.query = query
         self.nextPageToken = nextPageToken
+    }
+}
+
+// MARK: - ChannelTab
+
+/// A category tab on a YouTube channel page (e.g. Home, Videos, Live, Podcasts, Playlists).
+public struct ChannelTab: Identifiable, Hashable, Codable, Sendable {
+    public let id: String
+    public let title: String
+    public let params: String?
+    public let isSelected: Bool
+
+    public init(id: String? = nil, title: String, params: String? = nil, isSelected: Bool = false) {
+        self.id = id ?? (params ?? title)
+        self.title = title
+        self.params = params
+        self.isSelected = isSelected
+    }
+
+    /// True if this tab represents the Shorts shelf/tab.
+    public var isShorts: Bool {
+        if title.caseInsensitiveCompare("Shorts") == .orderedSame { return true }
+        if let params, params.hasPrefix("EgZzaG9ydH") { return true }
+        return false
     }
 }
 
@@ -149,6 +181,11 @@ public struct Channel: Identifiable, Hashable, Codable, Sendable {
     public var thumbnailURL: URL?
     public var subscriberCount: String?
     public var isSubscribed: Bool
+    public var tabs: [ChannelTab]
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, description, thumbnailURL, subscriberCount, isSubscribed, tabs
+    }
 
     public init(
         id: String,
@@ -156,7 +193,8 @@ public struct Channel: Identifiable, Hashable, Codable, Sendable {
         description: String? = nil,
         thumbnailURL: URL? = nil,
         subscriberCount: String? = nil,
-        isSubscribed: Bool = false
+        isSubscribed: Bool = false,
+        tabs: [ChannelTab] = []
     ) {
         self.id = id
         self.title = title
@@ -164,6 +202,18 @@ public struct Channel: Identifiable, Hashable, Codable, Sendable {
         self.thumbnailURL = thumbnailURL
         self.subscriberCount = subscriberCount
         self.isSubscribed = isSubscribed
+        self.tabs = tabs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        description = try container.decodeIfPresent(String.self, forKey: .description)
+        thumbnailURL = try container.decodeIfPresent(URL.self, forKey: .thumbnailURL)
+        subscriberCount = try container.decodeIfPresent(String.self, forKey: .subscriberCount)
+        isSubscribed = try container.decodeIfPresent(Bool.self, forKey: .isSubscribed) ?? false
+        tabs = try container.decodeIfPresent([ChannelTab].self, forKey: .tabs) ?? []
     }
 }
 

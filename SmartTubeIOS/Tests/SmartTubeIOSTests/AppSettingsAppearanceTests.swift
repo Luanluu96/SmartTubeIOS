@@ -14,7 +14,7 @@ struct AppSettingsAppearanceTests {
     func missingKeysUseDefaults() throws {
         let settings = try decode("{}")
         #expect(settings.accentColor == .system)
-        #expect(settings.gridColumnsPortrait == 2)
+        #expect(settings.gridColumnsPortrait == 1)
         #expect(settings.gridColumnsLandscape == 3)
     }
 
@@ -53,7 +53,8 @@ struct AppSettingsAppearanceTests {
 
     @Test("High-res fallback chain starts at hq720 and ends at mqdefault")
     func highResFallbackChain() {
-        let names = Video(id: "abc", title: "t", channelTitle: "c").highResThumbnailFallbackURLs.map(\.lastPathComponent)
+        let names = Video(id: "abc", title: "t", channelTitle: "c").highResThumbnailFallbackURLs.map(
+            \.lastPathComponent)
         #expect(names == ["hq720.jpg", "sddefault.jpg", "hqdefault.jpg", "mqdefault.jpg"])
     }
 }

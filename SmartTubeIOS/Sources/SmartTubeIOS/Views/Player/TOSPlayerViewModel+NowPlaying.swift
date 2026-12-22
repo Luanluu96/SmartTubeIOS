@@ -41,36 +41,53 @@ extension TOSPlayerViewModel {
         center.nextTrackCommand.removeTarget(nil)
         center.previousTrackCommand.removeTarget(nil)
 
+        center.playCommand.isEnabled = true
         center.playCommand.addTarget { [weak self] _ in
             self?.play()
             return .success
         }
+        center.pauseCommand.isEnabled = true
         center.pauseCommand.addTarget { [weak self] _ in
             self?.pause()
             return .success
         }
+        center.togglePlayPauseCommand.isEnabled = true
         center.togglePlayPauseCommand.addTarget { [weak self] _ in
             guard let self else { return .success }
             if self.playerState == .playing { self.pause() } else { self.play() }
             return .success
         }
+        center.skipForwardCommand.isEnabled = true
         center.skipForwardCommand.preferredIntervals = [10]
         center.skipForwardCommand.addTarget { [weak self] event in
             guard let self else { return .success }
             let interval = (event as? MPSkipIntervalCommandEvent)?.interval ?? 10
-            self.seekTo(self.currentTime + interval)
+            let target =
+                self.duration > 0 ? min(self.duration, self.currentTime + interval) : self.currentTime + interval
+            self.seekTo(target)
+            self.currentTime = target
+            self.updateNowPlayingPlayback()
             return .success
         }
+        center.skipBackwardCommand.isEnabled = true
         center.skipBackwardCommand.preferredIntervals = [10]
         center.skipBackwardCommand.addTarget { [weak self] event in
             guard let self else { return .success }
             let interval = (event as? MPSkipIntervalCommandEvent)?.interval ?? 10
-            self.seekTo(max(0, self.currentTime - interval))
+            let target = max(0, self.currentTime - interval)
+            self.seekTo(target)
+            self.currentTime = target
+            self.updateNowPlayingPlayback()
             return .success
         }
+        center.changePlaybackPositionCommand.isEnabled = true
         center.changePlaybackPositionCommand.addTarget { [weak self] event in
-            guard let position = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime else { return .success }
-            self?.seekTo(position)
+            guard let self,
+                let position = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime
+            else { return .success }
+            self.seekTo(position)
+            self.currentTime = position
+            self.updateNowPlayingPlayback()
             return .success
         }
         center.nextTrackCommand.addTarget { [weak self] _ in
@@ -87,12 +104,14 @@ extension TOSPlayerViewModel {
         tosNowPlayingLog.notice(
             "[NowPlaying] updateNowPlayingInfo — title='\(videoTitle)' channel='\(channelTitle)' duration=\(String(format: "%.1f", duration))s"
         )
+        let activeRate = playerState == .playing ? settings.playbackSpeed : 0.0
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: videoTitle,
             MPMediaItemPropertyArtist: channelTitle,
             MPNowPlayingInfoPropertyMediaType: NSNumber(value: MPNowPlayingInfoMediaType.video.rawValue),
             MPNowPlayingInfoPropertyElapsedPlaybackTime: NSNumber(value: currentTime),
-            MPNowPlayingInfoPropertyPlaybackRate: NSNumber(value: playerState == .playing ? 1.0 : 0.0),
+            MPNowPlayingInfoPropertyPlaybackRate: NSNumber(value: activeRate),
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: NSNumber(value: settings.playbackSpeed),
         ]
         if duration > 0 {
             info[MPMediaItemPropertyPlaybackDuration] = NSNumber(value: duration)
@@ -138,7 +157,12 @@ extension TOSPlayerViewModel {
 
     func updateNowPlayingPlayback() {
         nowPlayingInfoCache[MPNowPlayingInfoPropertyElapsedPlaybackTime] = NSNumber(value: currentTime)
-        nowPlayingInfoCache[MPNowPlayingInfoPropertyPlaybackRate] = NSNumber(value: playerState == .playing ? 1.0 : 0.0)
+        nowPlayingInfoCache[MPNowPlayingInfoPropertyPlaybackRate] =
+            NSNumber(value: playerState == .playing ? settings.playbackSpeed : 0.0)
+        nowPlayingInfoCache[MPNowPlayingInfoPropertyDefaultPlaybackRate] = NSNumber(value: settings.playbackSpeed)
+        if duration > 0 {
+            nowPlayingInfoCache[MPMediaItemPropertyPlaybackDuration] = NSNumber(value: duration)
+        }
         setNowPlayingInfo(nowPlayingInfoCache)
     }
 
