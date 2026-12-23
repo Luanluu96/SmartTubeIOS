@@ -1,5 +1,5 @@
 {
-  "originHash" : "7d7ed25a854241ccdb7ca16a9ca62941d997dd20bcd89e853e2002952f657c3e",
+  "originHash" : "71e28422eda179daa588860fa3d7ec5bbb79619567a463d193b0d8db3a673bed",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -101,6 +101,15 @@
       }
     },
     {
+      "identity" : "mmkv",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Tencent/MMKV.git",
+      "state" : {
+        "revision" : "1d8877f8d3ea4cd010d42a561319f92a9958ec95",
+        "version" : "2.5.0"
+      }
+    },
+    {
       "identity" : "nanopb",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/firebase/nanopb.git",
@@ -116,6 +125,15 @@
       "state" : {
         "revision" : "540318ecedd63d883069ae7f1ed811a2df00b6ac",
         "version" : "2.4.0"
+      }
+    },
+    {
+      "identity" : "pythonkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/pvieito/PythonKit.git",
+      "state" : {
+        "revision" : "e1d34f95c58189b771bfc8423b9b2cf8fc651664",
+        "version" : "1.0.0"
       }
     }
   ],

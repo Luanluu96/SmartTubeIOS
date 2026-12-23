@@ -26,21 +26,26 @@ public actor CurrentQueueStore: UserDefaultsBackedStore {
     // MARK: - State
 
     public private(set) var videos: [Video] = []
-    let defaults: UserDefaults
+    let storage: any KeyValueStorage
 
     // MARK: - Init
 
     private init() {
-        self.defaults = .standard
-        if let loaded = Self.loadFrom(.standard) { videos = loaded }
+        self.storage = ListStorage.shared
+        if let loaded = Self.loadFrom(self.storage, migrateFromDefaults: .standard) { videos = loaded }
     }
 
     /// Designated initializer for unit tests.
     /// Pass a unique `suiteName` to get a fully isolated store with no shared
     /// UserDefaults state — mirrors VideoStateStore(suiteName:).
     init(suiteName: String) {
-        self.defaults = UserDefaults(suiteName: suiteName) ?? .standard
-        if let loaded = Self.loadFrom(self.defaults) { videos = loaded }
+        self.storage = UserDefaultsKeyValueStorage(defaults: UserDefaults(suiteName: suiteName) ?? .standard)
+        if let loaded = Self.loadFrom(self.storage) { videos = loaded }
+    }
+
+    init(storage: any KeyValueStorage) {
+        self.storage = storage
+        if let loaded = Self.loadFrom(storage) { videos = loaded }
     }
 
     // MARK: - Public API
@@ -76,10 +81,10 @@ public actor CurrentQueueStore: UserDefaultsBackedStore {
         persist()
     }
 
-    /// Empties the queue and removes the UserDefaults entry.
+    /// Empties the queue and removes the persisted entry.
     public func clear() {
         videos = []
-        defaults.removeObject(forKey: Self.defaultsKey)
+        storage.removeValue(forKey: Self.defaultsKey)
     }
 
     /// Atomically replaces the queue with `newVideos`, preserving playlist order

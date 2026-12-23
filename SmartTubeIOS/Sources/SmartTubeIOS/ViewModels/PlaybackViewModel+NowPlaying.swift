@@ -54,11 +54,7 @@ extension PlaybackViewModel {
                 playerLog.notice("[interruption] ended — shouldResume=\(options.contains(.shouldResume))")
                 Task { @MainActor [weak self] in
                     guard let self else { return }
-                    do {
-                        try AVAudioSession.sharedInstance().setActive(true)
-                    } catch {
-                        playerLog.error("[interruption] setActive failed: \(error.localizedDescription)")
-                    }
+                    await AudioSessionCoordinator.setActive(true)
                     if options.contains(.shouldResume) && self.wasPlayingBeforeInterruption {
                         self.player.rate = Float(self.settings.playbackSpeed)
                         self.isPlaying = true

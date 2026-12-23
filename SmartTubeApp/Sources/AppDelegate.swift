@@ -14,6 +14,14 @@ private let appDelegateLog = Logger(subsystem: "com.void.smarttube.app", categor
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(
         _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        WebKitProcessWarmer.shared.warmUpIfNeeded()
+        return true
+    }
+
+    func application(
+        _ application: UIApplication,
         supportedInterfaceOrientationsFor window: UIWindow?
     ) -> UIInterfaceOrientationMask {
         // Return .allButUpsideDown at all times so that:

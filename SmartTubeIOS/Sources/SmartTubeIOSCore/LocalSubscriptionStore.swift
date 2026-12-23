@@ -22,21 +22,26 @@ public actor LocalSubscriptionStore: UserDefaultsBackedStore {
     // MARK: - State
 
     private var channels: [String: LocalChannel] = [:]
-    let defaults: UserDefaults
+    let storage: any KeyValueStorage
 
     // MARK: - Init
 
     private init() {
-        self.defaults = .standard
-        if let loaded = Self.loadFrom(.standard) { channels = loaded }
+        self.storage = ListStorage.shared
+        if let loaded = Self.loadFrom(self.storage, migrateFromDefaults: .standard) { channels = loaded }
     }
 
     /// Designated initializer for unit testing.
     /// Pass a unique `suiteName` string to get a fully isolated store with no
     /// shared UserDefaults state — mirrors VideoStateStore(suiteName:).
     init(suiteName: String) {
-        self.defaults = UserDefaults(suiteName: suiteName) ?? .standard
-        if let loaded = Self.loadFrom(self.defaults) { channels = loaded }
+        self.storage = UserDefaultsKeyValueStorage(defaults: UserDefaults(suiteName: suiteName) ?? .standard)
+        if let loaded = Self.loadFrom(self.storage) { channels = loaded }
+    }
+
+    init(storage: any KeyValueStorage) {
+        self.storage = storage
+        if let loaded = Self.loadFrom(storage) { channels = loaded }
     }
 
     // MARK: - Public API

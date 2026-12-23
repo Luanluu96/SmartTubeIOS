@@ -3,7 +3,7 @@ import Foundation
 // MARK: - VideoGroup
 
 /// A named collection of videos that maps to an Android `VideoGroup`.
-public struct VideoGroup: Identifiable, Sendable {
+public struct VideoGroup: Identifiable, Codable, Sendable {
     public let id: UUID
     public var title: String?
     public var videos: [Video]
@@ -14,14 +14,14 @@ public struct VideoGroup: Identifiable, Sendable {
     /// `.grid` renders as the default adaptive vertical grid.
     public var layout: Layout
 
-    public enum Action: Sendable {
+    public enum Action: String, Codable, Sendable {
         case append
         case replace
         case remove
         case prepend
     }
 
-    public enum Layout: Sendable {
+    public enum Layout: String, Codable, Sendable {
         case grid
         case row
     }
@@ -57,6 +57,7 @@ public struct BrowseSection: Identifiable, Hashable, Sendable {
         case subscriptions = "subscriptions"
         case history = "history"
         case playlists = "playlists"
+        case localPlaylists = "localPlaylists"
         case channels = "channels"
         case shorts = "shorts"
         case music = "music"
@@ -76,6 +77,7 @@ public struct BrowseSection: Identifiable, Hashable, Sendable {
             case .subscriptions: return "Subscriptions"
             case .history: return "History"
             case .playlists: return "Playlists"
+            case .localPlaylists: return "Local Playlists"
             case .channels: return "Channels"
             case .shorts: return "Shorts"
             case .music: return "Music"
@@ -114,6 +116,7 @@ public struct BrowseSection: Identifiable, Hashable, Sendable {
     public static let allSections: [BrowseSection] =
         defaultSections + [
             BrowseSection(type: .recommended),
+            BrowseSection(type: .localPlaylists),
             BrowseSection(type: .shorts),
             BrowseSection(type: .music),
             BrowseSection(type: .gaming),

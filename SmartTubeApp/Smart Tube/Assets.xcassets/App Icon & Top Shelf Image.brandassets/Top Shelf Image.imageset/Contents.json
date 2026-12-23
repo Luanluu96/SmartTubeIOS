@@ -1,17 +1,18 @@
 {
-  "images" : [
+  "images": [
     {
-      "filename" : "icon-tv-topshelf-1920x720.png",
-      "idiom" : "tv",
-      "scale" : "1x"
+      "idiom": "tv",
+      "filename": "img@1x.png",
+      "scale": "1x"
     },
     {
-      "idiom" : "tv",
-      "scale" : "2x"
+      "idiom": "tv",
+      "filename": "img@2x.png",
+      "scale": "2x"
     }
   ],
-  "info" : {
-    "author" : "xcode",
-    "version" : 1
+  "info": {
+    "version": 1,
+    "author": "xcode"
   }
 }

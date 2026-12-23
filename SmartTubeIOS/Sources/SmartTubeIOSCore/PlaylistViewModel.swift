@@ -42,20 +42,33 @@ public final class PlaylistViewModel {
     public private(set) var isLoading = false
     public var error: Error?
 
+    private struct CachedPlaylist: Codable {
+        let videos: [Video]
+        let nextPageToken: String?
+        let savedAt: Date
+    }
+
     private var playlistId: String = ""
     private var nextPageToken: String?
     private var fetchTask: Task<Void, Never>?
     private let api: any InnerTubeAPIProtocol
     private let queueLoader: any QueuedPlaylistLoader
+    private let feedCache: any KeyValueStorage
     private var hideObserverTasks: [Task<Void, Never>] = []
 
     public init(
         api: any InnerTubeAPIProtocol = InnerTubeAPI(),
-        queueLoader: any QueuedPlaylistLoader = CurrentQueuePlaylistLoader()
+        queueLoader: any QueuedPlaylistLoader = CurrentQueuePlaylistLoader(),
+        feedCache: any KeyValueStorage = ListStorage.feedCache
     ) {
         self.api = api
         self.queueLoader = queueLoader
+        self.feedCache = feedCache
         observeFeedHideNotifications()
+    }
+
+    private static func cacheKey(for playlistId: String) -> String {
+        "playlist:\(playlistId)"
     }
 
     public func load(playlistId: String, refresh: Bool = false) {
@@ -74,12 +87,24 @@ public final class PlaylistViewModel {
             if !refresh && self.playlistId == playlistId && !self.videos.isEmpty {
                 return
             }
-            if refresh || self.playlistId != playlistId {
+            let isNewPlaylist = self.playlistId != playlistId
+            if refresh || isNewPlaylist {
                 self.playlistId = playlistId
                 self.videos = []
                 self.nextPageToken = nil
+                if !refresh,
+                    let cached = ListStorage.loadCodable(
+                        CachedPlaylist.self,
+                        forKey: Self.cacheKey(for: playlistId),
+                        from: feedCache,
+                        migrateFromDefaults: nil
+                    )
+                {
+                    self.videos = cached.videos
+                    self.nextPageToken = cached.nextPageToken
+                }
             }
-            await self.fetch()
+            await self.fetch(isBackgroundRefresh: !self.videos.isEmpty && isNewPlaylist)
         }
     }
 
@@ -87,36 +112,48 @@ public final class PlaylistViewModel {
         guard let last = videos.last, last.id == lastVideo.id,
             nextPageToken != nil, !isLoading
         else { return }
-        fetchTask = Task { await fetch() }
+        fetchTask = Task { await fetch(isBackgroundRefresh: false) }
     }
 
-    private func fetch() async {
+    private func fetch(isBackgroundRefresh: Bool) async {
         isLoading = true
         defer { isLoading = false }
-        playlistLog.notice("fetchPlaylistVideos id=\(self.playlistId) page=\(self.nextPageToken ?? "first")")
+        let pageToken = isBackgroundRefresh ? nil : self.nextPageToken
+        playlistLog.notice("fetchPlaylistVideos id=\(self.playlistId) page=\(pageToken ?? "first")")
         do {
             let group = try await retryWithBackoff(label: "PlaylistVM") {
-                try await api.fetchPlaylistVideos(playlistId: self.playlistId, continuationToken: self.nextPageToken)
+                try await api.fetchPlaylistVideos(playlistId: self.playlistId, continuationToken: pageToken)
             }
             if !Task.isCancelled {
                 // Tag each video with the playlistId and its position so the player
                 // can navigate next/prev in the correct order. The offset accounts for
                 // previously-loaded pages so indices are monotonically increasing.
-                let offset = videos.count
+                let offset = isBackgroundRefresh ? 0 : videos.count
                 let tagged = group.videos.enumerated().map { (idx, v) -> Video in
                     var copy = v
                     copy.playlistId = playlistId
                     copy.playlistIndex = offset + idx
                     return copy
                 }
-                videos.append(contentsOf: tagged)
+                if isBackgroundRefresh {
+                    videos = tagged
+                } else {
+                    videos.append(contentsOf: tagged)
+                }
                 nextPageToken = group.nextPageToken
+                ListStorage.saveCodable(
+                    CachedPlaylist(videos: videos, nextPageToken: nextPageToken, savedAt: Date()),
+                    forKey: Self.cacheKey(for: playlistId),
+                    to: feedCache
+                )
                 playlistLog.notice("fetchPlaylistVideos → \(tagged.count) videos (total \(self.videos.count))")
             }
         } catch {
             if !Task.isCancelled {
                 playlistLog.error("fetchPlaylistVideos error: \(String(describing: error))")
-                self.error = error
+                if videos.isEmpty {
+                    self.error = error
+                }
             }
         }
     }

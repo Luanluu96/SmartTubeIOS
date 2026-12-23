@@ -23,7 +23,10 @@ public struct LocalWatchHistoryEntry: Codable, Equatable, Sendable {
 @Observable
 @MainActor
 public final class LocalWatchHistoryStore {
-    public static let shared = LocalWatchHistoryStore()
+    public static let shared = LocalWatchHistoryStore(
+        storage: ListStorage.shared,
+        migrateFromDefaults: .standard
+    )
 
     public static let maxEntries = 300
     private static let defaultsKey = "com.smarttube.localWatchHistory"
@@ -31,15 +34,22 @@ public final class LocalWatchHistoryStore {
     /// Most recent first, unique by video id.
     public private(set) var entries: [LocalWatchHistoryEntry] = []
 
-    private let defaults: UserDefaults
+    private let storage: any KeyValueStorage
 
-    public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        if let data = defaults.data(forKey: Self.defaultsKey),
-            let decoded = try? JSONDecoder().decode([LocalWatchHistoryEntry].self, from: data)
-        {
+    public init(storage: any KeyValueStorage, migrateFromDefaults: UserDefaults? = nil) {
+        self.storage = storage
+        if let decoded = ListStorage.loadCodable(
+            [LocalWatchHistoryEntry].self,
+            forKey: Self.defaultsKey,
+            from: storage,
+            migrateFromDefaults: migrateFromDefaults
+        ) {
             entries = decoded
         }
+    }
+
+    public convenience init(defaults: UserDefaults = .standard) {
+        self.init(storage: UserDefaultsKeyValueStorage(defaults: defaults))
     }
 
     /// Records `video` as watched now, moving it to the front if already present and
@@ -66,8 +76,6 @@ public final class LocalWatchHistoryStore {
     public var videos: [Video] { entries.map(\.video) }
 
     private func persist() {
-        if let data = try? JSONEncoder().encode(entries) {
-            defaults.set(data, forKey: Self.defaultsKey)
-        }
+        ListStorage.saveCodable(entries, forKey: Self.defaultsKey, to: storage)
     }
 }

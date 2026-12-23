@@ -21,19 +21,24 @@ public actor SearchHistoryStore: UserDefaultsBackedStore {
     private static let maxEntries = 50
 
     private var entries: [SearchHistoryEntry] = []
-    let defaults: UserDefaults
+    let storage: any KeyValueStorage
 
     private init() {
-        self.defaults = .standard
-        if let loaded = Self.loadFrom(.standard) { entries = loaded }
+        self.storage = ListStorage.shared
+        if let loaded = Self.loadFrom(self.storage, migrateFromDefaults: .standard) { entries = loaded }
     }
 
     /// Designated initializer for unit testing. Pass a unique `suiteName` string
     /// (e.g. `"test-\(UUID().uuidString)"`) to get a fully isolated store with
     /// no shared `UserDefaults` state.
     init(suiteName: String) {
-        self.defaults = UserDefaults(suiteName: suiteName) ?? .standard
-        if let loaded = Self.loadFrom(self.defaults) { entries = loaded }
+        self.storage = UserDefaultsKeyValueStorage(defaults: UserDefaults(suiteName: suiteName) ?? .standard)
+        if let loaded = Self.loadFrom(self.storage) { entries = loaded }
+    }
+
+    init(storage: any KeyValueStorage) {
+        self.storage = storage
+        if let loaded = Self.loadFrom(storage) { entries = loaded }
     }
 
     // MARK: - Public API

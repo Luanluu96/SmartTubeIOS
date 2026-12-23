@@ -6,6 +6,7 @@ import os
 #if os(iOS)
 import UIKit
 import AVFoundation
+import AVKit
 #endif
 
 private let tosViewLog = Logger(subsystem: "com.void.smarttube.app", category: "TOSPlayer")
@@ -46,6 +47,7 @@ public struct TOSPlayerView: View {
     public var onFallback: () -> Void = {}
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(SettingsStore.self) private var store
     @Environment(AuthService.self) private var authService
     @Environment(\.scenePhase) private var scenePhase
@@ -62,6 +64,7 @@ public struct TOSPlayerView: View {
     /// below and passes the unwrapped vm to all helper view-builders, so
     /// there is no force-unwrap anywhere in this file.
     @Environment(TOSPlayerStateStore.self) private var tosState
+    @Environment(PlayerStateStore.self) private var playerState
     #endif
 
     #if os(macOS)
@@ -72,12 +75,16 @@ public struct TOSPlayerView: View {
     /// Drives `chaptersOverlay` (see moreButton's Chapters row) — same rationale as
     /// showCommentsSheet above (#10).
     @State private var showChaptersSheet = false
+    /// Drives the macOS Download options sheet.
+    @State private var showDownloadSheet = false
     #else
     /// Drives the iOS bottom sheet opened by `moreButton` (`tosPlayer.moreButton`).
     @State private var showMoreSheet = false
     #endif
     /// Feedback alert for "Report Incorrect Segment" (#67) on either SponsorBlock toast.
     @State private var reportSegmentAlert: DownloadAlertItem?
+    /// Drives the Save to Local Favorites sheet (mix playlist or common single list).
+    @State private var showFavoriteSheet = false
 
     #if os(iOS)
     // MARK: - Brightness/volume drag gesture state (#19)
@@ -101,6 +108,7 @@ public struct TOSPlayerView: View {
     /// them together with the embedded player controls without changing playback.
     @State private var controlsVisible = false
     @State private var controlsHideTask: Task<Void, Never>? = nil
+    @State private var showSuggestionsPanel = true
     private let controlsHideDelay: Double = 4
 
     private enum SeekPanelDirection {
@@ -122,7 +130,7 @@ public struct TOSPlayerView: View {
         }
         vm.seekRelative(direction == .forward ? 10 : -10)
         seekPanelResetTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.2)) {
                 seekPanelDirection = nil
@@ -145,6 +153,19 @@ public struct TOSPlayerView: View {
             try? await Task.sleep(for: .seconds(controlsHideDelay))
             guard !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.3)) { controlsVisible = false }
+        }
+    }
+
+    private func hideControls() {
+        controlsHideTask?.cancel()
+        withAnimation(.easeInOut(duration: 0.2)) { controlsVisible = false }
+    }
+
+    private func toggleControls() {
+        if controlsVisible {
+            hideControls()
+        } else {
+            showControls()
         }
     }
 
@@ -250,7 +271,7 @@ public struct TOSPlayerView: View {
             return AnyView(Color.black.ignoresSafeArea())
         }
         #endif
-        return AnyView(
+        let baseContent =
             GeometryReader { geo in
                 playerContent(geo: geo, vm: vm)
             }
@@ -351,108 +372,151 @@ public struct TOSPlayerView: View {
                 #endif
             }
             #if os(macOS)
-            // Esc key closes the player. This is the ONLY dismissal path on macOS — every
-            // on-screen back/close button tried so far ("X", then a back-chevron)
-            // ended up rendered on/near the OS-level titlebar chrome (traffic lights,
-            // sidebar toggle, native back chevron) no matter how its position was
-            // anchored, because that chrome floats above the content view's z-order —
-            // SwiftUI layout from inside this view simply can't steer reliably clear
-            // of it. TOSPlayerView is presented as a conditional full-window overlay
-            // (RootView: `if let video = browseVM.deepLinkedVideo`), not pushed onto a
-            // NavigationStack, so the window's own titlebar "Back" chevron belongs to
-            // the browse content underneath and does not affect this overlay at all —
-            // Esc is genuinely the only way in.
-            .onExitCommand {
-                browseVM.deepLinkedVideo = nil
-                dismiss()
+        // Esc key closes the player. This is the ONLY dismissal path on macOS — every
+        // on-screen back/close button tried so far ("X", then a back-chevron)
+        // ended up rendered on/near the OS-level titlebar chrome (traffic lights,
+        // sidebar toggle, native back chevron) no matter how its position was
+        // anchored, because that chrome floats above the content view's z-order —
+        // SwiftUI layout from inside this view simply can't steer reliably clear
+        // of it. TOSPlayerView is presented as a conditional full-window overlay
+        // (RootView: `if let video = browseVM.deepLinkedVideo`), not pushed onto a
+        // NavigationStack, so the window's own titlebar "Back" chevron belongs to
+        // the browse content underneath and does not affect this overlay at all —
+        // Esc is genuinely the only way in.
+        .onExitCommand {
+            browseVM.deepLinkedVideo = nil
+            dismiss()
+        }
+        #endif
+        // Restore saved watch position asynchronously.
+        // We seek once the player reports .playing or .paused (i.e. after onReady fires)
+        // so the IFrame API is ready to accept seekTo() calls.
+        .task {
+            let saved = await VideoStateStore.shared.state(for: video.id)?.position ?? 0
+            guard saved > 1 else { return }
+            // Poll briefly for player readiness before seeking.
+            for _ in 0..<20 {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard vm.isReady else { continue }
+                vm.seekTo(saved)
+                return
             }
-            #endif
-            // Restore saved watch position asynchronously.
-            // We seek once the player reports .playing or .paused (i.e. after onReady fires)
-            // so the IFrame API is ready to accept seekTo() calls.
-            .task {
-                let saved = await VideoStateStore.shared.state(for: video.id)?.position ?? 0
-                guard saved > 1 else { return }
-                // Poll briefly for player readiness before seeking.
-                for _ in 0..<20 {
-                    try? await Task.sleep(nanoseconds: 250_000_000)
-                    guard vm.isReady else { continue }
-                    vm.seekTo(saved)
-                    return
-                }
-            }
-            // Watch for fatal IFrame errors → fall back to standard player.
-            // Do NOT clear deepLinkedVideo here — RootView uses tosPlayerFallbackVideoId
-            // (set by onFallback()) to switch from TOSPlayerView to PlayerView while
-            // keeping deepLinkedVideo set so the standard player can open the same video.
-            .onChange(of: vm.playerError) { _, error in
-                guard let error else { return }
-                tosViewLog.notice("[TOSPlayerView] playerError=\(String(describing: error)) isFatal=\(error.isFatal)")
-                guard error.isFatal else { return }
-                tosViewLog.notice("[TOSPlayerView] ⚠️ fatal error — triggering fallback to standard player")
-                onFallback()
-            }
-            #if os(iOS)
-            .onChange(of: vm.surfaceTapRevision) { _, _ in
-                if vm.surfaceTapControlsVisible {
-                    showControls()
-                } else {
-                    controlsHideTask?.cancel()
-                    withAnimation(.easeInOut(duration: 0.2)) { controlsVisible = false }
-                }
-            }
-            .onChange(of: vm.openSettingsSheetRevision) { _, _ in
-                showMoreSheet = true
-            }
-            .onChange(of: vm.toggleFullscreenRevision) { _, _ in
-                tosState.isLandscapeLocked.toggle()
-            }
-            // Show controls briefly whenever a new video loads via swipe navigation
-            // (tosState.vm is replaced by TOSPlayerStateStore.play). Without this the
-            // controls stay hidden if the user swiped while they were already hidden.
-            .onChange(of: vm.videoId) { _, _ in
-                resetSeekPanel()
+        }
+        // Watch for fatal IFrame errors → fall back to standard player.
+        // Do NOT clear deepLinkedVideo here — RootView uses tosPlayerFallbackVideoId
+        // (set by onFallback()) to switch from TOSPlayerView to PlayerView while
+        // keeping deepLinkedVideo set so the standard player can open the same video.
+        .onChange(of: vm.playerError) { _, error in
+            guard let error else { return }
+            tosViewLog.notice("[TOSPlayerView] playerError=\(String(describing: error)) isFatal=\(error.isFatal)")
+            guard error.isFatal else { return }
+            tosViewLog.notice("[TOSPlayerView] ⚠️ fatal error — triggering fallback to standard player")
+            onFallback()
+        }
+        .onChange(of: vm.videoId) { _, _ in
+            handleVideoChange()
+        }
+        #if os(iOS)
+        .onChange(of: vm.surfaceTapRevision) { _, _ in
+            if vm.surfaceTapControlsVisible {
                 showControls()
-                let physicallyLandscape = UIDevice.current.orientation.isLandscape
-                OrientationManager.shared.playerIsActive =
-                    tosState.isLandscapeLocked || store.settings.landscapeAlwaysPlay || physicallyLandscape
+            } else {
+                hideControls()
             }
-            // Keep landscape advertised to UIKit in sync with physical rotation, the
-            // shared "Landscape Always Play" setting, and the lock button — mirrors
-            // PlayerView+Lifecycle.swift's identical orientation-sync modifiers.
-            .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
-                let orientation = UIDevice.current.orientation
-                guard orientation.isValidInterfaceOrientation else { return }
-                OrientationManager.shared.playerIsActive =
-                    tosState.isLandscapeLocked || store.settings.landscapeAlwaysPlay || orientation.isLandscape
+        }
+        .onChange(of: vm.openSettingsSheetRevision) { _, _ in
+            showMoreSheet = true
+        }
+        .onChange(of: vm.toggleFullscreenRevision) { _, _ in
+            tosState.isLandscapeLocked.toggle()
+        }
+        // Keep landscape advertised to UIKit in sync with physical rotation, the
+        // shared "Landscape Always Play" setting, and the lock button — mirrors
+        // PlayerView+Lifecycle.swift's identical orientation-sync modifiers.
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
+            let orientation = UIDevice.current.orientation
+            guard orientation.isValidInterfaceOrientation else { return }
+            OrientationManager.shared.playerIsActive =
+                tosState.isLandscapeLocked || store.settings.landscapeAlwaysPlay || orientation.isLandscape
+        }
+        .onChange(of: store.settings.landscapeAlwaysPlay) { _, alwaysLandscape in
+            OrientationManager.shared.playerIsActive = tosState.isLandscapeLocked || alwaysLandscape
+        }
+        .onChange(of: tosState.isLandscapeLocked) { _, isLocked in
+            OrientationManager.shared.playerIsActive = isLocked || store.settings.landscapeAlwaysPlay
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            vm.handleForeground()
+        }
+        #endif
+        let withSheets = withPresentedSheets(baseContent, vm: vm)
+        return AnyView(
+            withSheets
+                .onReceive(NotificationCenter.default.publisher(for: .pauseAllOnlinePlayers)) { _ in
+                    vm.pause()
+                }
+                #if os(iOS)
+            .onReceive(NotificationCenter.default.publisher(for: .openChannel)) { _ in
+                tosState.minimize()
             }
-            .onChange(of: store.settings.landscapeAlwaysPlay) { _, alwaysLandscape in
-                OrientationManager.shared.playerIsActive = tosState.isLandscapeLocked || alwaysLandscape
+                #endif
+                .tint(store.settings.accentColor.color)
+                .preferredColorScheme(store.settings.themeName.colorScheme)
+        )
+    }
+
+    @ViewBuilder
+    private func withPresentedSheets<Content: View>(_ content: Content, vm: TOSPlayerViewModel) -> some View {
+        content
+            #if os(iOS)
+        .sheet(isPresented: $showMoreSheet) {
+            moreSheet(vm: vm)
+            .tint(store.settings.accentColor.color)
+            .preferredColorScheme(store.settings.themeName.colorScheme)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+            #else
+        .sheet(isPresented: $showDownloadSheet) {
+            NavigationStack {
+                TOSDownloadOptionsView(video: video, api: vm.api)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { showDownloadSheet = false }
+                    }
+                }
             }
-            .onChange(of: tosState.isLandscapeLocked) { _, isLocked in
-                OrientationManager.shared.playerIsActive = isLocked || store.settings.landscapeAlwaysPlay
-            }
-            .onChange(of: scenePhase) { _, phase in
-                guard phase == .active else { return }
-                vm.handleForeground()
-            }
-            .sheet(isPresented: $showMoreSheet) {
-                moreSheet(vm: vm)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-            }
+            .frame(minWidth: 420, minHeight: 480)
+            .tint(store.settings.accentColor.color)
+            .preferredColorScheme(store.settings.themeName.colorScheme)
+        }
             #endif
             .alert(item: $reportSegmentAlert) { item in
                 Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
             }
-        )
+            .sheet(isPresented: $showFavoriteSheet) {
+                SaveLocalFavoriteSheet(
+                    video: currentPlayingVideo(vm: vm),
+                    relatedVideos: vm.relatedVideos
+                )
+                .tint(store.settings.accentColor.color)
+                .preferredColorScheme(store.settings.themeName.colorScheme)
+                #if os(iOS)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                #else
+                .frame(minWidth: 420, minHeight: 440)
+                #endif
+            }
     }
 
     @ViewBuilder
     private func playerContent(geo: GeometryProxy, vm: TOSPlayerViewModel) -> some View {
         #if os(iOS)
         let isPortrait = geo.size.height > geo.size.width
-        let playerWidth = isPortrait ? geo.size.width : geo.size.width * 2 / 3
+        let showPanel = isPortrait || showSuggestionsPanel
+        let playerWidth = (!isPortrait && showPanel) ? geo.size.width * 2 / 3 : geo.size.width
         let containerLayout =
             isPortrait
             ? AnyLayout(VStackLayout(spacing: 0))
@@ -492,12 +556,14 @@ public struct TOSPlayerView: View {
                 .clipped()
 
                 #if os(iOS)
-                suggestionsSection(vm: vm)
-                    .frame(width: isPortrait ? nil : geo.size.width - playerWidth)
-                    .frame(
-                        maxWidth: isPortrait ? .infinity : geo.size.width - playerWidth,
-                        maxHeight: .infinity
-                    )
+                if showPanel {
+                    suggestionsSection(vm: vm, isPortrait: isPortrait)
+                        .frame(width: isPortrait ? nil : geo.size.width - playerWidth)
+                        .frame(
+                            maxWidth: isPortrait ? .infinity : geo.size.width - playerWidth,
+                            maxHeight: .infinity
+                        )
+                }
                 #endif
             }
 
@@ -543,7 +609,10 @@ public struct TOSPlayerView: View {
                     ProgressView()
                         .tint(.white)
                 }
-                .allowsHitTesting(false)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    toggleControls()
+                }
                 .accessibilityHidden(true)
             }
             #endif
@@ -566,7 +635,7 @@ public struct TOSPlayerView: View {
                 onEdgeSwipeExit: {
                     tosState.stop()
                 },
-                isEnabled: !showMoreSheet,
+                isEnabled: !showMoreSheet && !showFavoriteSheet,
                 verticalActivationFraction: isPortrait ? 0.25 : 0.75
             )
             .ignoresSafeArea(.all, edges: isPortrait ? [] : .all)
@@ -586,6 +655,20 @@ public struct TOSPlayerView: View {
             backButton(vm: vm)
                 .opacity(controlsVisible ? 1 : 0)
                 .allowsHitTesting(controlsVisible)
+
+            if !isPortrait && !showSuggestionsPanel {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        showSuggestionsButton()
+                    }
+                }
+                .padding(.bottom, 12)
+                .padding(.trailing, 12)
+                .opacity(controlsVisible ? 1 : 0)
+                .allowsHitTesting(controlsVisible)
+            }
 
             centerTransportControls(vm: vm)
                 .opacity(controlsVisible ? 1 : 0)
@@ -642,9 +725,24 @@ public struct TOSPlayerView: View {
                 .accessibilityIdentifier("tosPlayer.backButton")
 
                 Spacer()
+
+                if store.settings.pipEnabled, AVPictureInPictureController.isPictureInPictureSupported() {
+                    Button {
+                        switchToAVPlayerForPiP(vm: vm)
+                    } label: {
+                        Image(systemName: "pip.enter")
+                            .font(.title2)
+                            .foregroundStyle(.white)
+                            .padding(9)
+                            .background(.black.opacity(0.4))
+                            .clipShape(Circle())
+                    }
+                    .accessibilityIdentifier("tosPlayer.pipButton")
+                    .accessibilityLabel("Picture in Picture")
+                }
             }
             .padding(.top, 8)
-            .padding(.leading, 16)
+            .padding(.horizontal, 16)
 
             // Skip ±seconds + prev/next — a second row rather than crowding them into
             // the row above (already at 4 items, see its own comment), and kept in the
@@ -657,15 +755,70 @@ public struct TOSPlayerView: View {
         }
     }
 
+    private func switchToAVPlayerForPiP(vm: TOSPlayerViewModel) {
+        let targetVideo = video
+        vm.pause()
+        vm.saveProgress()
+        playerState.pendingAutoStartPiP = true
+        tosState.stop()
+        Task { @MainActor in
+            // Wait for LandscapePresenter's fullScreen dismiss animation to finish
+            // before presenting PlayerView's cover so UIKit's presentation guard succeeds.
+            try? await Task.sleep(for: .milliseconds(450))
+            playerState.play(video: targetVideo)
+        }
+    }
+
+    private func showSuggestionsButton() -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                showSuggestionsPanel = true
+            }
+            showControls()
+        } label: {
+            Image(systemName: AppSymbol.listBullet)
+                .font(.title2)
+                .foregroundStyle(.white)
+                .padding(9)
+                .background(.black.opacity(0.4))
+                .clipShape(Circle())
+        }
+        .accessibilityIdentifier("tosPlayer.showSuggestionsButton")
+        .accessibilityLabel("Show list")
+    }
+
     private func centerTransportControls(vm: TOSPlayerViewModel) -> some View {
-        HStack(spacing: 120) {
+        let isPlayingOrBuffering = vm.playerState == .playing || vm.playerState == .buffering
+        return HStack(spacing: 48) {
             secondaryControlButton(symbol: "backward.end.fill", isEnabled: vm.hasPrevious) {
                 vm.playPrevious()
+                showControls()
             }
             .accessibilityIdentifier("tosPlayer.previousButton")
 
+            if vm.isReady {
+                Button {
+                    if isPlayingOrBuffering {
+                        vm.pause()
+                    } else {
+                        vm.play()
+                    }
+                    showControls()
+                } label: {
+                    Image(systemName: isPlayingOrBuffering ? "pause.fill" : "play.fill")
+                        .font(.title)
+                        .foregroundStyle(.white)
+                        .padding(14)
+                        .background(.black.opacity(0.4))
+                        .clipShape(Circle())
+                }
+                .accessibilityIdentifier("tosPlayer.playPauseButton")
+                .accessibilityLabel(isPlayingOrBuffering ? "Pause" : "Play")
+            }
+
             secondaryControlButton(symbol: "forward.end.fill", isEnabled: vm.hasNext) {
                 vm.playNext()
+                showControls()
             }
             .accessibilityIdentifier("tosPlayer.nextButton")
         }
@@ -707,7 +860,7 @@ public struct TOSPlayerView: View {
         vm: TOSPlayerViewModel
     ) -> some View {
         let isActive = seekPanelDirection == direction && seekPanelSeconds > 0
-        return DoubleTapPassthroughOverlay(isEnabled: !showMoreSheet) {
+        return DoubleTapPassthroughOverlay(isEnabled: !showMoreSheet && !showFavoriteSheet) {
             handleSeekPanelTap(direction: direction, vm: vm)
         }
         .frame(width: panelWidth)
@@ -746,20 +899,40 @@ public struct TOSPlayerView: View {
         .opacity(isEnabled ? 1 : 0.4)
     }
 
-    // MARK: - Portrait suggestions list (iOS only)
+    // MARK: - Suggestions list (iOS only)
 
-    private func suggestionsSection(vm: TOSPlayerViewModel) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private func suggestionsSection(vm: TOSPlayerViewModel, isPortrait: Bool) -> some View {
+        let effectiveColorScheme = store.settings.themeName.colorScheme ?? colorScheme
+        return VStack(alignment: .leading, spacing: 0) {
             if !vm.videoTitle.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(vm.videoTitle)
-                        .font(.headline)
-                        .lineLimit(2)
-                    if !vm.channelTitle.isEmpty {
-                        Text(vm.channelTitle)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(vm.videoTitle)
+                            .font(.headline)
+                            .lineLimit(2)
+                        if !vm.channelTitle.isEmpty {
+                            Button {
+                                guard let cid = vm.channelId, !cid.isEmpty else { return }
+                                NotificationCenter.default.post(
+                                    name: .openChannel,
+                                    object: nil,
+                                    userInfo: ["channelId": cid, "channelTitle": vm.channelTitle]
+                                )
+                            } label: {
+                                Text(vm.channelTitle)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(vm.channelId == nil || vm.channelId?.isEmpty == true)
+                            .accessibilityIdentifier("tosPlayer.channelName")
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    favoriteButton(vm: vm, compact: true)
+                    if !isPortrait {
+                        closeSuggestionsButton()
                     }
                 }
                 .padding(.horizontal)
@@ -767,25 +940,51 @@ public struct TOSPlayerView: View {
                 Divider()
             }
 
-            Text("Up Next")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal)
-                .padding(.top, 10)
-                .padding(.bottom, 6)
+            HStack {
+                Text("Up Next")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if !isPortrait && vm.videoTitle.isEmpty {
+                    closeSuggestionsButton()
+                }
+            }
+            .padding(.horizontal)
+            .padding(.top, 10)
+            .padding(.bottom, 6)
 
             if vm.relatedVideos.isEmpty {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                RelatedVideosView(videos: vm.relatedVideos) { selected in
-                    tosState.play(video: selected, api: vm.api)
+                RelatedVideosView(videos: vm.relatedVideos, currentVideoId: vm.videoId) { selected in
+                    tosState.play(video: selected, api: vm.api, preservedRelatedVideos: vm.relatedVideos)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(.systemBackground).ignoresSafeArea(edges: .bottom))
+        .background {
+            (effectiveColorScheme == .dark ? Color.black : Color.white)
+                .ignoresSafeArea(edges: isPortrait ? .bottom : [.top, .bottom, .trailing])
+        }
         .accessibilityIdentifier("tosPlayer.suggestionsList")
+    }
+
+    private func closeSuggestionsButton() -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                showSuggestionsPanel = false
+            }
+        } label: {
+            Image(systemName: AppSymbol.xmark)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(6)
+                .background(.secondary.opacity(0.15), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("tosPlayer.closeSuggestionsButton")
+        .accessibilityLabel("Close list")
     }
     #endif
 
@@ -804,6 +1003,7 @@ public struct TOSPlayerView: View {
     private func topRightControls(topInset: CGFloat, vm: TOSPlayerViewModel) -> some View {
         HStack(spacing: 8) {
             Spacer()
+            favoriteButton(vm: vm)
             moreButton(vm: vm)
             speedButton(vm: vm)
         }
@@ -811,6 +1011,68 @@ public struct TOSPlayerView: View {
         .padding(.trailing, 16)
     }
     #endif
+
+    private func favoriteButton(vm: TOSPlayerViewModel, compact: Bool = false) -> some View {
+        let isFavorite = LocalFavoritePlaylistStore.shared.isFavorite(vm.videoId)
+        return Button {
+            showFavoriteSheet = true
+        } label: {
+            Image(systemName: isFavorite ? AppSymbol.heartFill : AppSymbol.heart)
+                #if os(iOS)
+            .font(compact ? .title3.weight(.semibold) : .title2)
+            .foregroundStyle(isFavorite ? .red : (compact ? .secondary : .white))
+            .padding(compact ? 10 : 9)
+            .frame(minWidth: compact ? 40 : nil, minHeight: compact ? 40 : nil)
+            .background(compact ? AnyShapeStyle(.secondary.opacity(0.15)) : AnyShapeStyle(.black.opacity(0.4)))
+            .clipShape(Circle())
+                #else
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(isFavorite ? .red : .white)
+            .padding(9)
+            .background(.ultraThinMaterial, in: Circle())
+                #endif
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityIdentifier("tosPlayer.favoriteButton")
+        .accessibilityLabel(isFavorite ? "Saved in Favorites" : "Save to Favorites")
+    }
+
+    private func handleVideoChange() {
+        dismissPresentedUI()
+        #if os(iOS)
+        resetSeekPanel()
+        showControls()
+        let physicallyLandscape = UIDevice.current.orientation.isLandscape
+        OrientationManager.shared.playerIsActive =
+            tosState.isLandscapeLocked || store.settings.landscapeAlwaysPlay || physicallyLandscape
+        #endif
+    }
+
+    private func dismissPresentedUI() {
+        showFavoriteSheet = false
+        reportSegmentAlert = nil
+        #if os(iOS)
+        showMoreSheet = false
+        #else
+        showCommentsSheet = false
+        showChaptersSheet = false
+        showDownloadSheet = false
+        #endif
+    }
+
+    private func currentPlayingVideo(vm: TOSPlayerViewModel) -> Video {
+        Video(
+            id: vm.videoId,
+            title: vm.videoTitle.isEmpty ? video.title : vm.videoTitle,
+            channelTitle: vm.channelTitle.isEmpty ? video.channelTitle : vm.channelTitle,
+            channelId: vm.channelId ?? video.channelId,
+            thumbnailURL: vm.thumbnailURL ?? video.thumbnailURL,
+            duration: vm.duration > 0 ? vm.duration : video.duration,
+            isLive: video.isLive,
+            isShort: video.isShort
+        )
+    }
 
     /// Transferred from PlayerView+PickerOverlays.speedPickerOverlay — same source of
     /// truth (`AppSettings.availableSpeeds` / `store.settings.playbackSpeed`) and the
@@ -933,6 +1195,13 @@ public struct TOSPlayerView: View {
                 }
                 .accessibilityIdentifier("tosPlayer.moreMenu.shareRow")
             }
+
+            Button {
+                showDownloadSheet = true
+            } label: {
+                Label("Download", systemImage: AppSymbol.download)
+            }
+            .accessibilityIdentifier("tosPlayer.moreMenu.downloadRow")
 
             Button {
                 showCommentsSheet = true
@@ -1141,6 +1410,13 @@ public struct TOSPlayerView: View {
                         }
                         .accessibilityIdentifier("tosPlayer.moreMenu.shareRow")
                     }
+
+                    NavigationLink {
+                        TOSDownloadOptionsView(video: video, api: vm.api)
+                    } label: {
+                        Label("Download", systemImage: AppSymbol.download)
+                    }
+                    .accessibilityIdentifier("tosPlayer.moreMenu.downloadRow")
                 }
             }
             .navigationTitle("Options")

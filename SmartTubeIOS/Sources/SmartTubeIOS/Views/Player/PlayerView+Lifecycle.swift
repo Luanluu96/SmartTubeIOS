@@ -790,6 +790,18 @@ extension PlayerView {
             pip?.delegate = delegate
             pipDelegate = delegate
             pipController = pip
+            if playerState.pendingAutoStartPiP, let pip {
+                playerState.pendingAutoStartPiP = false
+                Task { @MainActor in
+                    for _ in 0..<20 {
+                        if pip.isPictureInPicturePossible {
+                            pip.startPictureInPicture()
+                            return
+                        }
+                        try? await Task.sleep(for: .milliseconds(100))
+                    }
+                }
+            }
         }
         // When PiP ends (user returns to app), release the stale controller so the
         // next background exit creates a fresh one attached to the current playerLayer.

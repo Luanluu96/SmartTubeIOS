@@ -10,4 +10,6 @@ extension Notification.Name {
     public static let smartTubeOpenSearch = Notification.Name("com.smarttube.intent.openSearch")
     /// userInfo: "section" (BrowseSection.SectionType raw value)
     public static let smartTubeOpenSection = Notification.Name("com.smarttube.intent.openSection")
+    /// Posted when the user re-taps / double-taps the Home tab icon to scroll to top.
+    public static let scrollToHomeTop = Notification.Name("com.smarttube.scrollToHomeTop")
 }

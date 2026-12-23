@@ -49,6 +49,11 @@ public struct Video: Identifiable, Hashable, Codable, Sendable {
     public var localFileURL: URL? = nil
     /// `true` when this video refers to a local downloaded file rather than a remote stream.
     public var isDownloaded: Bool { localFileURL != nil }
+    /// `true` when this item represents a YouTube Mix or Playlist entry on a feed.
+    public var isMixOrPlaylist: Bool {
+        guard let pid = playlistId, !pid.isEmpty else { return false }
+        return pid == id || pid.hasPrefix("RD") || pid.hasPrefix("PL") || pid.hasPrefix("OL") || pid.hasPrefix("UU")
+    }
 
     private enum CodingKeys: String, CodingKey {
         case id, title, channelTitle, channelId, description, thumbnailURL, duration

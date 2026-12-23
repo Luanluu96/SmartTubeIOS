@@ -150,8 +150,17 @@ enum AppSymbol {
     static let share = "square.and.arrow.up"
     static let copyDoc = "doc.on.doc"
     static let download = "arrow.down.to.line"
+    static let downloadCircle = "arrow.down.circle"
+    static let film = "film"
+    static let musicNote = "music.note"
     static let watchLater = "clock.badge"
     static let audioOnly = "waveform.circle"
+    static let heart = "heart"
+    static let heartFill = "heart.fill"
+    static let plusCircle = "plus.circle"
+    static let trash = "trash"
+    static let playFill = "play.fill"
+    static let stack3d = "square.stack.3d.up.fill"
 
     // MARK: - Status / info
     static let warning = "exclamationmark.triangle.fill"
@@ -170,6 +179,7 @@ enum AppSymbol {
 
     // MARK: - Content
     static let stackLayers = "square.stack"
+    static let listBullet = "list.bullet"
     static let tvMediabox = "tv.and.mediabox"
     static let tvPlay = "play.tv"
 }

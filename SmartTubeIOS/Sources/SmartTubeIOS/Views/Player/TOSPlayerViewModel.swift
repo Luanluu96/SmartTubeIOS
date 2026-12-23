@@ -153,6 +153,9 @@ final class TOSPlayerViewModel: NSObject {
 
     /// Populated by `fetchRelatedVideos()` once the "ready" bridge message fires.
     var relatedVideos: [Video] = []
+    /// True when playing a video from an already-loaded list under the player;
+    /// prevents `startRelatedVideosFetchIfNeeded()` from refetching and replacing the list.
+    var hasPreservedRelatedVideos: Bool = false
     /// Populated alongside `relatedVideos` — same `fetchNextInfo`/cache round trip
     /// already fetches chapters, so there's no extra network cost to also keep them (#10).
     var chapters: [Chapter] = []
@@ -463,7 +466,12 @@ final class TOSPlayerViewModel: NSObject {
     /// DispatchQueue.main.asyncAfter is the single, idempotent trigger
     /// for the load.
     func startIfNeeded() {
-        // Intentionally empty — see startIfNeededWhenWindowReady().
+        guard !hasPreservedRelatedVideos, relatedVideos.isEmpty,
+            playlistId == CurrentQueueStore.playlistID, navigationTask == nil
+        else { return }
+        navigationTask = Task { @MainActor [weak self] in
+            await self?.loadLocalQueueRelatedVideos()
+        }
     }
 
     /// Called by YouTubeWebPlayerView (TOSPlayerView.swift) once the
@@ -547,6 +555,7 @@ final class TOSPlayerViewModel: NSObject {
     func startRelatedVideosFetchIfNeeded() {
         relatedVideosFallbackTask?.cancel()
         relatedVideosFallbackTask = nil
+        guard !hasPreservedRelatedVideos else { return }
         guard navigationTask == nil else { return }
         navigationTask = Task(priority: .utility) { await self.fetchRelatedVideos() }
     }
@@ -561,14 +570,6 @@ final class TOSPlayerViewModel: NSObject {
         wasPlayingBeforeBackground = shouldKeepPlaying
         guard shouldKeepPlaying else { return }
 
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch {
-            tosLog.error("[background] AVAudioSession activation failed: \(error.localizedDescription)")
-        }
-        updateNowPlayingPlayback()
-
         let bgTask = UIApplication.shared.beginBackgroundTask(withName: "TOSBackgroundAudio") {}
         Task { @MainActor [weak self] in
             defer {
@@ -576,18 +577,21 @@ final class TOSPlayerViewModel: NSObject {
                     UIApplication.shared.endBackgroundTask(bgTask)
                 }
             }
+            await AudioSessionCoordinator.setActive(true, configurePlaybackCategory: true)
             guard let self else { return }
+            self.updateNowPlayingPlayback()
             await self.webView.setAllMediaPlaybackSuspended(false)
             self.play()
-            for delayMs in [250, 700] {
+            for delayMs in [250, 700, 1500] {
                 try? await Task.sleep(for: .milliseconds(delayMs))
                 guard self.wasPlayingBeforeBackground, UIApplication.shared.applicationState == .background else {
                     return
                 }
                 await self.webView.setAllMediaPlaybackSuspended(false)
-                if self.playerState != .playing {
-                    self.play()
-                }
+                // Always nudge video.play() rather than gating on `playerState != .playing`:
+                // JS polling is throttled in background, so `playerState` can stay `.playing`
+                // even after WebKit or the embed paused `<video>`.
+                self.play()
             }
         }
     }
@@ -913,12 +917,7 @@ final class TOSPlayerViewModel: NSObject {
         // Same .playback/.moviePlayback category PlaybackViewModel uses — more
         // correct than leaving the category unset, though confirmed (#283) this
         // alone does not make TOS audio survive backgrounding; see task-283.
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch {
-            tosLog.error("[audioSession] setCategory/setActive failed: \(error.localizedDescription, privacy: .public)")
-        }
+        AudioSessionCoordinator.setActiveDetached(true, configurePlaybackCategory: true)
         #endif
         // Cookie sync happens in startIfNeeded() (the await syncYouTubeCookies
         // runs BEFORE this method is called). We cannot redo it here without
@@ -994,6 +993,25 @@ final class TOSPlayerViewModel: NSObject {
                     configurable: true,
                     enumerable: false
                 });
+                // Keep YouTube's embed JS from pausing playback when the screen locks or
+                // the app backgrounds (`visibilitychange` -> `document.hidden === true`).
+                // Preserve the real getter for `stateDetectionJS` so `pageHidden`/`pageVisible`
+                // telemetry and remute detection still work.
+                var realHiddenDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden')
+                    || Object.getOwnPropertyDescriptor(document, 'hidden');
+                if (realHiddenDesc && realHiddenDesc.get) {
+                    window.__stRealDocHidden = function() {
+                        try { return !!realHiddenDesc.get.call(document); } catch(e) { return false; }
+                    };
+                }
+                Object.defineProperty(document, 'hidden', {
+                    get: function() { return false; },
+                    configurable: true
+                });
+                Object.defineProperty(document, 'visibilityState', {
+                    get: function() { return 'visible'; },
+                    configurable: true
+                });
             } catch(e) {}
         })();
         """
@@ -1048,7 +1066,8 @@ final class TOSPlayerViewModel: NSObject {
             // gesture has been seen for several minutes — that's fine, the
             // user will be tapping the screen and play() will work then.
             document.addEventListener('visibilitychange', function() {
-                if (document.hidden) {
+                var isHidden = window.__stRealDocHidden ? window.__stRealDocHidden() : document.hidden;
+                if (isHidden) {
                     _wasHidden = true;
                     postMsg({type: 'pageHidden'});
                 } else {
@@ -1095,13 +1114,44 @@ final class TOSPlayerViewModel: NSObject {
                     postMsg({type: 'error', code: code, text: txt.substring(0, 200)});
                 }, 300);
             }
+            function hideUnwantedEmbedButtons() {
+                try {
+                    var els = document.querySelectorAll('button, a');
+                    for (var i = 0; i < els.length; i++) {
+                        var el = els[i];
+                        var label = ((el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '') + ' ' + (el.textContent || '')).trim();
+                        var href = el.getAttribute('href') || '';
+                        if (/more\\s*videos|watch\\s*on\\s*youtube|^share$|made\\s*with\\s*ai|\\bask\\s*ai\\b|^ai$/i.test(label) || /youtube\\.com\\/watch|\\/channel\\/|\\/@/i.test(href)) {
+                            el.style.setProperty('display', 'none', 'important');
+                            el.style.setProperty('visibility', 'hidden', 'important');
+                            el.style.setProperty('pointer-events', 'none', 'important');
+                        }
+                    }
+                    var badges = document.querySelectorAll('.ytp-disclosure-panel, [class*="disclosure"], [class*="synthetic"], [class*="made-with-ai"], [class*="ytp-ai"], .ytp-ask-button, [class*="ask-button"], [aria-label*="Made with AI" i], [title*="Made with AI" i], [aria-label*="AI-generated" i], [aria-label*="altered" i], [aria-label*="synthetic" i], button[aria-label*="Ask AI" i], button[aria-label*="AI" i], button[title*="AI" i]');
+                    for (var j = 0; j < badges.length; j++) {
+                        badges[j].style.setProperty('display', 'none', 'important');
+                        badges[j].style.setProperty('visibility', 'hidden', 'important');
+                        badges[j].style.setProperty('pointer-events', 'none', 'important');
+                    }
+                    var labels = document.querySelectorAll('div, span');
+                    for (var k = 0; k < labels.length; k++) {
+                        var node = labels[k];
+                        if (node.children.length <= 2 && /^\\s*made\\s+with\\s+ai\\s*$/i.test(node.textContent || '')) {
+                            node.style.setProperty('display', 'none', 'important');
+                            node.style.setProperty('visibility', 'hidden', 'important');
+                            node.style.setProperty('pointer-events', 'none', 'important');
+                        }
+                    }
+                } catch(e) {}
+            }
             function ensureTitleHiderCSS() {
                 try {
+                    hideUnwantedEmbedButtons();
                     if (document.getElementById('__st_tos_title_css')) return;
                     var s = document.createElement('style');
                     s.id = '__st_tos_title_css';
                     s.textContent =
-                        '.ytp-title,.ytp-title-channel,.ytp-title-channel-logo,.ytp-title-text,.ytp-title-link,.ytp-title-expanded-overlay,.ytp-chrome-top .ytp-title,.ytp-share-button,.ytp-share-button-visible,.ytp-copylink-button,.ytp-pause-overlay,.ytp-pause-overlay-container,.ytp-youtube-button,.ytp-watermark,.iv-branding,.ytp-ce-element,.ytp-endscreen-content,.ytm-endscreen-overlay,.player-controls-top .ytm-player-title,.player-controls-top .slim-video-information-renderer,.player-controls-top .channel-thumbnail,.ytp-mobile-title{display:none!important;visibility:hidden!important;}';
+                        '.ytp-chrome-top,.ytp-gradient-top,.ytp-title,.ytp-title-channel,.ytp-title-channel-logo,.ytp-title-channel-icon,.ytp-title-channel-name,.ytp-title-text,.ytp-title-link,.ytp-title-expanded-overlay,.ytp-title-fullerscreen-link,.ytp-title-logo,.ytp-chrome-top .ytp-title,.ytp-chrome-top-buttons,.ytp-share-button,.ytp-share-button-visible,.ytp-copylink-button,.ytp-watch-later-button,.ytp-share-panel,.ytm-share-button,button[aria-label*="Share" i],button[title*="Share" i],.ytp-large-play-button,.ytp-play-button,.player-controls-middle .icon-button,.player-controls-middle button,button[aria-label="Play" i],button[aria-label="Pause" i],.ytp-pause-overlay,.ytp-pause-overlay-container,.ytp-pause-overlay-backdrop,[class*="pause-overlay"],.ytp-scroll-min,.ytp-suggestions,[class*="suggestions"],.ytp-related-on-error,.html5-endscreen,[class*="endscreen"],.ytp-endscreen-content,.ytp-endscreen-previous,.ytp-endscreen-next,.ytp-videowall-still,.ytp-modern-videowall-still,[class*="videowall"],[class*="upnext"],[class*="autonav"],.ytm-endscreen-overlay,.ytm-related-videos,.ytp-more-videos-button,.ytp-related-videos-button,[aria-label*="More videos" i],[title*="More videos" i],.ytp-ce-element,.ytp-cards-teaser,.ytp-cards-button,.ytp-disclosure-panel,[class*="disclosure"],[class*="synthetic"],[class*="made-with-ai"],[class*="ytp-ai"],.ytp-ask-button,[class*="ask-button"],[aria-label*="Made with AI" i],[title*="Made with AI" i],[aria-label*="AI-generated" i],[aria-label*="altered" i],[aria-label*="synthetic" i],button[aria-label*="Ask AI" i],button[aria-label*="AI" i],button[title*="AI" i],.ytp-youtube-button,a.ytp-youtube-button,.ytp-watermark,.ytp-watermark-small,a.ytp-watermark,.ytp-impression-link,.ytp-impression-link-logo,.ytp-impression-link-text,.iv-branding,.annotation,a[href*="youtube.com/watch"],a[href*="/channel/"],a[href*="/@"],img[src*="yt3.ggpht.com"],img[src*="yt3.googleusercontent.com"],[aria-label*="Watch on YouTube" i],.player-controls-top .ytm-player-title,.player-controls-top .slim-video-information-renderer,.player-controls-top .channel-thumbnail,.ytm-video-title,.ytm-channel-thumbnail,.ytm-channel-icon,.ytm-channel-avatar,.ytp-mobile-title{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;max-height:0!important;overflow:hidden!important;}';
                     (document.head || document.documentElement).appendChild(s);
                 } catch(e) {}
             }

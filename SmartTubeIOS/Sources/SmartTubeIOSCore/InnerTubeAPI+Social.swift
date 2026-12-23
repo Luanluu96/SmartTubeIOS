@@ -168,10 +168,13 @@ extension InnerTubeAPI {
     /// token is accepted and the response includes the user's current like state.
     /// Without auth, falls back to the WEB client (like status will be .none).
     /// Mirrors Android's SuggestionsController + LikeDislikePresenter.
-    public func fetchNextInfo(videoId: String) async throws -> NextInfo {
+    public func fetchNextInfo(videoId: String, playlistId: String? = nil) async throws -> NextInfo {
         let isAuth = authToken != nil
         var tvBody = makeBody(client: isAuth ? tvClientContext : webClientContext)
         tvBody["videoId"] = videoId
+        if let playlistId, !playlistId.isEmpty {
+            tvBody["playlistId"] = playlistId
+        }
 
         if isAuth {
             // TV client (/next) returns like status + related but omits
@@ -180,21 +183,28 @@ extension InnerTubeAPI {
             // (async let cannot be used here: [String:Any] is not Sendable in Swift 6.)
             var webBody = makeBody(client: webClientContext)
             webBody["videoId"] = videoId
+            if let playlistId, !playlistId.isEmpty {
+                webBody["playlistId"] = playlistId
+            }
             let tvData = try await postTV(endpoint: "next", body: tvBody)
             let webData = try await post(endpoint: "next", body: webBody)
-            let videos = parseRelatedVideos(from: webData)  // WEB client has compactVideoRenderer; TV client does not
+            let playlistVideos =
+                playlistId.flatMap { parsePlaylistPanelVideos(from: webData, playlistId: $0) } ?? []
+            let videos = playlistVideos.isEmpty ? parseRelatedVideos(from: webData) : playlistVideos
             let status = parseLikeStatus(from: tvData)
             let chapters = parseChapters(from: webData)
             tubeLog.notice(
-                "fetchNextInfo (auth) → related=\(videos.count, privacy: .public) chapters=\(chapters.count, privacy: .public)"
+                "fetchNextInfo (auth) → related=\(videos.count, privacy: .public) playlistItems=\(playlistVideos.count, privacy: .public) chapters=\(chapters.count, privacy: .public)"
             )
             return NextInfo(relatedVideos: videos, likeStatus: status, chapters: chapters)
         } else {
             let data = try await post(endpoint: "next", body: tvBody)
-            let videos = parseRelatedVideos(from: data)
+            let playlistVideos =
+                playlistId.flatMap { parsePlaylistPanelVideos(from: data, playlistId: $0) } ?? []
+            let videos = playlistVideos.isEmpty ? parseRelatedVideos(from: data) : playlistVideos
             let chapters = parseChapters(from: data)
             tubeLog.notice(
-                "fetchNextInfo (anon) → related=\(videos.count, privacy: .public) chapters=\(chapters.count, privacy: .public)"
+                "fetchNextInfo (anon) → related=\(videos.count, privacy: .public) playlistItems=\(playlistVideos.count, privacy: .public) chapters=\(chapters.count, privacy: .public)"
             )
             return NextInfo(relatedVideos: videos, likeStatus: .none, chapters: chapters)
         }
@@ -265,6 +275,58 @@ extension InnerTubeAPI {
         walk(json)
         tubeLog.notice("parseLikeStatus → \(String(describing: found ?? .none), privacy: .public)")
         return found ?? .none
+    }
+
+    /// Parses playlist/mix panel items (`playlistPanelVideoRenderer`) from a `/next` response.
+    private func parsePlaylistPanelVideos(from json: [String: Any], playlistId: String) -> [Video]? {
+        var videos: [Video] = []
+        var seen = Set<String>()
+        func walk(_ obj: Any, depth: Int = 0) {
+            guard depth < 50 else { return }
+            if let dict = obj as? [String: Any] {
+                if let r = dict["playlistPanelVideoRenderer"] as? [String: Any],
+                    let videoId = r["videoId"] as? String,
+                    seen.insert(videoId).inserted
+                {
+                    let title = (r["title"] as? [String: Any]).flatMap { extractText($0) } ?? ""
+                    let bylineSource = r["longBylineText"] ?? r["shortBylineText"]
+                    let channelTitle = (bylineSource as? [String: Any]).flatMap { extractText($0) } ?? ""
+                    let channelId: String? = {
+                        guard let runs = (bylineSource as? [String: Any])?["runs"] as? [[String: Any]],
+                            let first = runs.first,
+                            let nav = first["navigationEndpoint"] as? [String: Any],
+                            let browse = nav["browseEndpoint"] as? [String: Any]
+                        else { return nil }
+                        return browse["browseId"] as? String
+                    }()
+                    let thumbnails = (r["thumbnail"] as? [String: Any])?["thumbnails"] as? [[String: Any]]
+                    let thumbURL = thumbnails?.last.flatMap { $0["url"] as? String }.flatMap { URL(string: $0) }
+                    let lengthText = (r["lengthText"] as? [String: Any]).flatMap { extractText($0) }
+                    let duration = lengthText.flatMap { parseDuration($0) }
+                    let watchEp = (r["navigationEndpoint"] as? [String: Any])?["watchEndpoint"] as? [String: Any]
+                    let itemPlaylistId = (watchEp?["playlistId"] as? String) ?? playlistId
+                    let itemIndex = watchEp?["index"] as? Int
+                    videos.append(
+                        Video(
+                            id: videoId,
+                            title: title,
+                            channelTitle: channelTitle,
+                            channelId: channelId,
+                            thumbnailURL: thumbURL,
+                            duration: duration,
+                            playlistId: itemPlaylistId,
+                            playlistIndex: itemIndex
+                        )
+                    )
+                } else {
+                    for value in dict.values { walk(value, depth: depth + 1) }
+                }
+            } else if let arr = obj as? [Any] {
+                for item in arr { walk(item, depth: depth + 1) }
+            }
+        }
+        walk(json)
+        return videos.isEmpty ? nil : videos
     }
 
     /// Parses related / suggested videos from a `/next` response.

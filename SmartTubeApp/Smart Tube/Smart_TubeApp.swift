@@ -24,6 +24,7 @@ struct SmartTubeTVApp: App {
     #endif
 
     init() {
+        MMKVStorageBootstrap.configure()
         // #92: see AppEntry.swift's init() for why order matters here — settingsStore
         // must exist before deciding whether to configure Firebase at all.
         let settingsStore = SettingsStore()
@@ -55,7 +56,7 @@ struct SmartTubeTVApp: App {
                 .environment(settingsStore)
                 .environment(\.innerTubeAPI, api)
                 #if ENABLE_DOWNLOADS
-                .environment(cardDownloadService)
+            .environment(cardDownloadService)
                 #endif
                 .onChange(of: authService.accessToken, initial: true) { _, newToken in
                     Task {

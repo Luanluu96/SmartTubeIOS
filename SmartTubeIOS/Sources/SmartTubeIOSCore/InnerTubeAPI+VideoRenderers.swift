@@ -550,6 +550,7 @@ extension InnerTubeAPI {
             watchEndpoint?["playlistSetVideoId"] as? String
             ?? reelWatchEndpoint?["playlistSetVideoId"] as? String
             ?? Self.findPlaylistEntryToken(in: tile)
+        let playlistId = watchEndpoint?["playlistId"] as? String
 
         // title: metadata.tileMetadataRenderer.title — Android: TileItem.getTitle()
         let tileMetadata = (tile["metadata"] as? [String: Any])?["tileMetadataRenderer"] as? [String: Any]
@@ -765,6 +766,7 @@ extension InnerTubeAPI {
             isUpcoming: isUpcoming,
             isShort: isShort,
             watchProgress: watchProgress,
+            playlistId: playlistId,
             setVideoId: setVideoId,
             badges: []
         )
@@ -803,6 +805,7 @@ extension InnerTubeAPI {
 
         let reelEndpoint = innertubeCommand["reelWatchEndpoint"] as? [String: Any]
         let watchEndpoint = innertubeCommand["watchEndpoint"] as? [String: Any]
+        let playlistId = watchEndpoint?["playlistId"] as? String
         guard
             let videoId = reelEndpoint?["videoId"] as? String
                 ?? watchEndpoint?["videoId"] as? String
@@ -856,9 +859,14 @@ extension InnerTubeAPI {
                 return nil
             }()
 
-        // thumbnail: contentImage.thumbnailViewModel.image.thumbnails
-        let thumbVM = (lockup["contentImage"] as? [String: Any])?["thumbnailViewModel"] as? [String: Any]
-        let thumbnails = (thumbVM?["image"] as? [String: Any])?["thumbnails"] as? [[String: Any]]
+        // thumbnail: contentImage.thumbnailViewModel.image.thumbnails (or collectionThumbnailViewModel for Mixes/Playlists)
+        let contentImage = lockup["contentImage"] as? [String: Any]
+        let thumbVM =
+            (contentImage?["thumbnailViewModel"] as? [String: Any])
+            ?? ((contentImage?["collectionThumbnailViewModel"] as? [String: Any])?["primaryThumbnail"] as? [String: Any])?[
+                "thumbnailViewModel"] as? [String: Any]
+        let imageDict = thumbVM?["image"] as? [String: Any]
+        let thumbnails = (imageDict?["thumbnails"] as? [[String: Any]]) ?? (imageDict?["sources"] as? [[String: Any]])
         let thumbURL = thumbnails?.last.flatMap { $0["url"] as? String }.flatMap { URL(string: $0) }
 
         // isShort: only one signal currently (reelWatchEndpoint) — unlike parseVideoRenderer's
@@ -923,7 +931,7 @@ extension InnerTubeAPI {
                 return nil
             }(),
             publishedAt: publishedAt,
-            isLive: false, isShort: isShort, badges: []
+            isLive: false, isShort: isShort, playlistId: playlistId, badges: []
         )
     }
 
@@ -1114,6 +1122,8 @@ extension InnerTubeAPI {
 
         let publishedTimeText: String? = (r["publishedTimeText"] as? [String: Any]).flatMap { extractText($0) }
         let publishedAt: Date? = publishedTimeText.flatMap { parseRelativeDate($0) }
+        let playlistId =
+            ((r["navigationEndpoint"] as? [String: Any])?["watchEndpoint"] as? [String: Any])?["playlistId"] as? String
         let _ptv = publishedTimeText ?? "nil"
         tubeLog.notice("videoRenderer id=\(videoId, privacy: .public) publishedTimeText='\(_ptv, privacy: .public)'")
 
@@ -1130,6 +1140,7 @@ extension InnerTubeAPI {
             isLive: isLive,
             isShort: isShort,
             watchProgress: watchProgress,
+            playlistId: playlistId,
             badges: badges,
             notInterestedToken: feedbackTokens["NOT_INTERESTED"],
             dontLikeToken: feedbackTokens["DISLIKE"],

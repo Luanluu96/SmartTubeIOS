@@ -62,6 +62,26 @@ public struct HomeView: View {
         {
             all.insert(BrowseSection(type: .recommended), at: homeIdx + 1)
         }
+        // Always keep a "Live" chip so the user can browse live videos directly
+        // from the Home screen regardless of settings.
+        if !all.contains(where: { $0.type == .live }) {
+            if let recIdx = all.firstIndex(where: { $0.type == .recommended }) {
+                all.insert(BrowseSection(type: .live), at: recIdx + 1)
+            } else if let homeIdx = all.firstIndex(where: { $0.type == .home }) {
+                all.insert(BrowseSection(type: .live), at: homeIdx + 1)
+            } else {
+                all.append(BrowseSection(type: .live))
+            }
+        }
+        // Always keep a "Local Playlists" chip so saved mixes & favorite videos
+        // are directly accessible from the Home category bar.
+        if !all.contains(where: { $0.type == .localPlaylists }) {
+            if let plIdx = all.firstIndex(where: { $0.type == .playlists }) {
+                all.insert(BrowseSection(type: .localPlaylists), at: plIdx + 1)
+            } else {
+                all.append(BrowseSection(type: .localPlaylists))
+            }
+        }
         if store.settings.hideShorts {
             return all.filter { $0.type != .shorts }
         }
@@ -155,7 +175,7 @@ public struct HomeView: View {
             subscriptionsChannelFilter = nil
             if selectedSection.type == .playlists {
                 queueVideosCount = await CurrentQueueStore.shared.videos.count
-            } else if selectedSection.type != .home {
+            } else if selectedSection.type != .home && selectedSection.type != .localPlaylists {
                 // Safety net: if sectionVM somehow fell out of sync with selectedSection
                 // (e.g., the chip action raced with an in-flight cancellation, or an
                 // @Observable tracking gap left the view empty), force a reload.
@@ -266,7 +286,7 @@ public struct HomeView: View {
 
     private func select(_ section: BrowseSection) {
         selectedSection = section
-        if section.type != .home { sectionVM.select(section: section) }
+        if section.type != .home && section.type != .localPlaylists { sectionVM.select(section: section) }
     }
 
     #if os(iOS)
@@ -300,6 +320,14 @@ public struct HomeView: View {
             } else {
                 homeSignedOutPrompt
             }
+        } else if selectedSection.type == .localPlaylists {
+            LocalPlaylistsView(api: api) { video, groupVideos in
+                selectVideo(video, from: groupVideos)
+            }
+            .accessibilityIdentifier("home.localPlaylists")
+            #if os(iOS)
+            .simultaneousGesture(sectionSwipe)
+            #endif
         } else if selectedSection.type == .channels {
             channelListFeed
                 .accessibilityIdentifier("home.sectionContainer")
@@ -356,6 +384,9 @@ public struct HomeView: View {
                 let regularVideos = homeVM.homeRegularVideos.filter {
                     !store.settings.hideMostRelevantSection || !$0.isMostRelevant
                 }
+                let mixVideos = homeVM.homeMixVideos.filter {
+                    !store.settings.hideMostRelevantSection || !$0.isMostRelevant
+                }
                 let shortsVideos = hideShorts ? [] : homeVM.homeShortsVideos
                 // ShortsRowSection is placed OUTSIDE the ScrollView so it stays
                 // pinned at the top while the video grid scrolls beneath it.
@@ -371,29 +402,218 @@ public struct HomeView: View {
                         .focusSection()
                         #endif
                     }
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            VideoGridSection(
-                                videos: regularVideos,
-                                onSelect: { selectVideo($0, from: regularVideos) },
-                                loadMore: { homeVM.loadMoreMerged() }
-                            )
-                            let isLoadingMore = homeVM.sections.contains { $0.isLoadingMore }
-                            if isLoadingMore {
-                                ProgressView().frame(maxWidth: .infinity).padding()
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Color.clear
+                                    .frame(height: 0)
+                                    .id("home.scrollTop")
+                                if !mixVideos.isEmpty {
+                                    mixGroupStack(mixVideos)
+                                }
+                                VideoGridSection(
+                                    videos: regularVideos,
+                                    onSelect: { selectVideo($0, from: regularVideos) },
+                                    loadMore: { homeVM.loadMoreMerged() }
+                                )
+                                #if os(iOS)
+                                .contentShape(Rectangle())
+                                .simultaneousGesture(sectionSwipe)
+                                #endif
+                                let isLoadingMore = homeVM.sections.contains { $0.isLoadingMore }
+                                if isLoadingMore {
+                                    ProgressView().frame(maxWidth: .infinity).padding()
+                                }
                             }
                         }
+                        .refreshable { homeVM.load() }
+                        .onReceive(NotificationCenter.default.publisher(for: .scrollToHomeTop)) { _ in
+                            withAnimation {
+                                proxy.scrollTo("home.scrollTop", anchor: .top)
+                            }
+                        }
+                        #if os(tvOS)
+                        .focusSection()
+                        #endif
                     }
-                    .refreshable { homeVM.load() }
-                    #if os(iOS)
-                    .simultaneousGesture(sectionSwipe)
-                    #endif
-                    #if os(tvOS)
-                    .focusSection()
-                    #endif
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func mixGroupStack(_ videos: [Video]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "square.stack.3d.up.fill")
+                    .foregroundStyle(.secondary)
+                Text("Mixes & Playlists")
+                    .font(.headline)
+                Spacer()
+                Text("\(videos.count)")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Color.secondary.opacity(0.15), in: Capsule())
+            }
+            .padding(.horizontal)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(videos) { video in
+                        mixStackCard(video: video, in: videos)
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
+            }
+            .accessibilityIdentifier("home.mixGroupStack")
+        }
+        .padding(.top, 12)
+    }
+
+    private func distinctLiveChannelVideos(from videos: [Video]) -> [Video] {
+        var seen = Set<String>()
+        var result: [Video] = []
+        for video in videos where video.isLive && !video.isShort {
+            guard let channelId = video.channelId, !channelId.isEmpty,
+                seen.insert(channelId).inserted
+            else { continue }
+            result.append(video)
+        }
+        return result
+    }
+
+    @ViewBuilder
+    private func liveChannelsRow(_ videos: [Video]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(Color.red)
+                    .frame(width: 8, height: 8)
+                Text("Live Channels")
+                    .font(.headline)
+                Spacer()
+                Text("\(videos.count)")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Color.secondary.opacity(0.15), in: Capsule())
+            }
+            .padding(.horizontal)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(videos) { video in
+                        liveChannelItem(video: video)
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 4)
+            }
+            .accessibilityIdentifier("home.liveChannelsRow")
+        }
+        .padding(.top, 12)
+    }
+
+    private func liveChannelItem(video: Video) -> some View {
+        #if os(tvOS)
+        let avatarSize: CGFloat = 88
+        let itemWidth: CGFloat = 112
+        #else
+        let avatarSize: CGFloat = 60
+        let itemWidth: CGFloat = 76
+        #endif
+        return Button {
+            guard let channelId = video.channelId, !channelId.isEmpty else { return }
+            channelDestination = ChannelDestination(channelId: channelId)
+        } label: {
+            VStack(spacing: 6) {
+                ZStack(alignment: .bottom) {
+                    Group {
+                        if let url = video.thumbnailURL {
+                            AsyncImage(url: url) { phase in
+                                switch phase {
+                                case .success(let image):
+                                    image
+                                        .resizable()
+                                        .aspectRatio(contentMode: .fill)
+                                default:
+                                    liveChannelPlaceholder(for: video)
+                                }
+                            }
+                        } else {
+                            liveChannelPlaceholder(for: video)
+                        }
+                    }
+                    .frame(width: avatarSize, height: avatarSize)
+                    .clipShape(Circle())
+                    .overlay(
+                        Circle()
+                            .stroke(Color.red, lineWidth: 2.5)
+                    )
+
+                    Text("LIVE")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(Color.red, in: Capsule())
+                        .offset(y: 4)
+                }
+                .padding(.bottom, 2)
+
+                Text(video.channelTitle.isEmpty ? video.title : video.channelTitle)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+            }
+            .frame(width: itemWidth)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("home.liveChannel.\(video.id)")
+    }
+
+    private func liveChannelPlaceholder(for video: Video) -> some View {
+        let initial = String((video.channelTitle.isEmpty ? video.title : video.channelTitle).prefix(1)).uppercased()
+        return Circle()
+            .fill(Color.secondary.opacity(0.2))
+            .overlay(
+                Text(initial.isEmpty ? "L" : initial)
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+            )
+    }
+
+    private func mixStackCard(video: Video, in videos: [Video]) -> some View {
+        #if os(tvOS)
+        let cardWidth: CGFloat = 340
+        #else
+        let cardWidth: CGFloat = 240
+        #endif
+        return ZStack(alignment: .top) {
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color.secondary.opacity(0.18))
+                .frame(width: cardWidth - 20, height: 18)
+                .offset(y: -8)
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color.secondary.opacity(0.28))
+                .frame(width: cardWidth - 10, height: 18)
+                .offset(y: -4)
+
+            #if os(tvOS)
+            VideoCardView(video: video, compact: false, onSelect: { selectVideo(video, from: videos) })
+                .frame(width: cardWidth)
+            #else
+            VideoCardView(video: video, compact: false)
+                .frame(width: cardWidth)
+                .onTapGesture { selectVideo(video, from: videos) }
+            #endif
+        }
+        .accessibilityIdentifier("home.mixCard.\(video.id)")
     }
 
     // MARK: - Section feed  (non-Home chips)
@@ -591,58 +811,74 @@ public struct HomeView: View {
                 .focusSection()
                 #endif
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if selectedSection.type == .playlists, queueVideosCount > 0 {
-                            currentQueueRow
-                        }
-                        ForEach(rowGroups) { group in
-                            if let title = group.title, !title.isEmpty {
-                                Text(title)
-                                    .font(.headline)
-                                    .padding(.horizontal)
-                                    .padding(.top, 16)
-                                    .padding(.bottom, 4)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Color.clear
+                                .frame(height: 0)
+                                .id("home.sectionScrollTop")
+                            if selectedSection.type == .playlists, queueVideosCount > 0 {
+                                currentQueueRow
                             }
-                            VideoRowSection(videos: group.videos, onSelect: { selectVideo($0, from: group.videos) })
-                        }
-                        if !gridVideos.isEmpty {
-                            VideoGridSection(
-                                videos: gridVideos,
-                                onSelect: { selectVideo($0, from: gridVideos) },
-                                loadMore: {
-                                    // Reaching the end of the grid means the user wants
-                                    // more content of ALL types — set both flags so
-                                    // onChange keeps retrying until both non-shorts AND
-                                    // shorts have grown (or pages are exhausted). Without
-                                    // setting needsMoreShorts here, pages that contain
-                                    // only shorts (no new grid videos) would stall the
-                                    // retry — and the pinned shorts row would never grow
-                                    // unless the user also manually scrolls it to the end.
-                                    let allVideos = sectionVM.videoGroups.flatMap(\.videos)
-                                    nonShortsCountAtTrigger = allVideos.filter { !$0.isShort }.count
-                                    shortsCountAtTrigger = allVideos.filter(\.isShort).count
-                                    needsMoreNonShorts = true
-                                    needsMoreShorts = true
-                                    if let last = paginationTrigger {
-                                        sectionVM.loadMoreIfNeeded(lastVideo: last)
-                                    }
+                            if selectedSection.type == .live {
+                                let liveChannelVideos = distinctLiveChannelVideos(from: gridVideos)
+                                if !liveChannelVideos.isEmpty {
+                                    liveChannelsRow(liveChannelVideos)
                                 }
-                            )
-                        }
-                        if sectionVM.isLoading {
-                            ProgressView().frame(maxWidth: .infinity).padding()
+                            }
+                            ForEach(rowGroups) { group in
+                                if let title = group.title, !title.isEmpty {
+                                    Text(title)
+                                        .font(.headline)
+                                        .padding(.horizontal)
+                                        .padding(.top, 16)
+                                        .padding(.bottom, 4)
+                                }
+                                VideoRowSection(videos: group.videos, onSelect: { selectVideo($0, from: group.videos) })
+                            }
+                            if !gridVideos.isEmpty {
+                                VideoGridSection(
+                                    videos: gridVideos,
+                                    onSelect: { selectVideo($0, from: gridVideos) },
+                                    loadMore: {
+                                        // Reaching the end of the grid means the user wants
+                                        // more content of ALL types — set both flags so
+                                        // onChange keeps retrying until both non-shorts AND
+                                        // shorts have grown (or pages are exhausted). Without
+                                        // setting needsMoreShorts here, pages that contain
+                                        // only shorts (no new grid videos) would stall the
+                                        // retry — and the pinned shorts row would never grow
+                                        // unless the user also manually scrolls it to the end.
+                                        let allVideos = sectionVM.videoGroups.flatMap(\.videos)
+                                        nonShortsCountAtTrigger = allVideos.filter { !$0.isShort }.count
+                                        shortsCountAtTrigger = allVideos.filter(\.isShort).count
+                                        needsMoreNonShorts = true
+                                        needsMoreShorts = true
+                                        if let last = paginationTrigger {
+                                            sectionVM.loadMoreIfNeeded(lastVideo: last)
+                                        }
+                                    }
+                                )
+                            }
+                            if sectionVM.isLoading {
+                                ProgressView().frame(maxWidth: .infinity).padding()
+                            }
                         }
                     }
+                    .accessibilityIdentifier("home.sectionFeed")
+                    .refreshable { sectionVM.loadContent(refresh: true) }
+                    .onReceive(NotificationCenter.default.publisher(for: .scrollToHomeTop)) { _ in
+                        withAnimation {
+                            proxy.scrollTo("home.sectionScrollTop", anchor: .top)
+                        }
+                    }
+                    #if os(iOS)
+                    .simultaneousGesture(sectionSwipe)
+                    #endif
+                    #if os(tvOS)
+                    .focusSection()
+                    #endif
                 }
-                .accessibilityIdentifier("home.sectionFeed")
-                .refreshable { sectionVM.loadContent(refresh: true) }
-                #if os(iOS)
-                .simultaneousGesture(sectionSwipe)
-                #endif
-                #if os(tvOS)
-                .focusSection()
-                #endif
             }
         }
         .onChange(of: sectionVM.videoGroups.flatMap(\.videos).count) { _, _ in

@@ -36,11 +36,11 @@ public actor VideoStateStore: UserDefaultsBackedStore {
     private static let maxEntries = 1_000
 
     private var states: [String: State] = [:]
-    let defaults: UserDefaults
+    let storage: any KeyValueStorage
 
     private init() {
-        self.defaults = .standard
-        if let loaded = Self.loadFrom(.standard) { states = loaded }
+        self.storage = ListStorage.shared
+        if let loaded = Self.loadFrom(self.storage, migrateFromDefaults: .standard) { states = loaded }
     }
 
     /// Designated initializer for unit testing. Pass a unique `suiteName` string
@@ -48,8 +48,13 @@ public actor VideoStateStore: UserDefaultsBackedStore {
     /// no shared `UserDefaults` state — `String` is `Sendable` so this crosses
     /// actor isolation boundaries cleanly in Swift 6 strict concurrency.
     init(suiteName: String) {
-        self.defaults = UserDefaults(suiteName: suiteName) ?? .standard
-        if let loaded = Self.loadFrom(self.defaults) { states = loaded }
+        self.storage = UserDefaultsKeyValueStorage(defaults: UserDefaults(suiteName: suiteName) ?? .standard)
+        if let loaded = Self.loadFrom(self.storage) { states = loaded }
+    }
+
+    init(storage: any KeyValueStorage) {
+        self.storage = storage
+        if let loaded = Self.loadFrom(storage) { states = loaded }
     }
 
     // MARK: - Public API

@@ -103,6 +103,8 @@ private struct LandscapePresenter<Item: Identifiable & Hashable>: UIViewControll
         let coordinator = context.coordinator
         coordinator.latestItem = item
         coordinator.capturedPlayerState = playerState
+        coordinator.capturedUserInterfaceStyle = store.settings.themeName.userInterfaceStyle
+        coordinator.hostedVC?.overrideUserInterfaceStyle = store.settings.themeName.userInterfaceStyle
         coordinator.capturedDismissStore = dismissStore
         // Wrap the content with the environment objects so the new UIHostingController
         // root gets the same env as the parent SwiftUI tree.
@@ -160,6 +162,7 @@ private struct LandscapePresenter<Item: Identifiable & Hashable>: UIViewControll
         var contentBuilder: ((Item) -> AnyView)?
         var latestBinding: Binding<Item?>?
         var capturedPlayerState: PlayerStateStore?
+        var capturedUserInterfaceStyle: UIUserInterfaceStyle = .unspecified
         var capturedDismissStore: (any FullScreenPlayerDismissible)?
         var hostedVC: LandscapeAwareHostingController?
         var presentedID: AnyHashable?
@@ -214,6 +217,7 @@ private struct LandscapePresenter<Item: Identifiable & Hashable>: UIViewControll
 
                     let hc = LandscapeAwareHostingController(rootView: contentBuilder(currentItem))
                     hc.modalPresentationStyle = .fullScreen
+                    hc.overrideUserInterfaceStyle = self.capturedUserInterfaceStyle
                     // Avoid a white flash during the presentation animation, before
                     // the hosted SwiftUI content's own black background renders.
                     hc.view.backgroundColor = .black
@@ -287,6 +291,16 @@ private struct LandscapePresenter<Item: Identifiable & Hashable>: UIViewControll
                     self?.isTransitioning = false
                 }
             }
+        }
+    }
+}
+
+private extension AppSettings.ThemeName {
+    var userInterfaceStyle: UIUserInterfaceStyle {
+        switch self {
+        case .system: return .unspecified
+        case .dark: return .dark
+        case .light: return .light
         }
     }
 }

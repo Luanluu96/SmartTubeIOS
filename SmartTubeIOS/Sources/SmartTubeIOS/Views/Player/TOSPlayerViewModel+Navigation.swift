@@ -49,6 +49,20 @@ extension TOSPlayerViewModel {
             }
             return
         }
+        if !relatedVideos.isEmpty, let idx = relatedVideos.firstIndex(where: { $0.id == videoId }) {
+            let next = relatedVideos[(idx + 1) % relatedVideos.count]
+            tosLog.notice(
+                "[navigation] playNext (list) — index=\((idx + 1) % self.relatedVideos.count)/\(self.relatedVideos.count) id=\(next.id, privacy: .public)"
+            )
+            onPlayNext?(next)
+            return
+        }
+        if hasPreservedRelatedVideos, !relatedVideos.isEmpty {
+            let next = relatedVideos[0]
+            tosLog.notice("[navigation] playNext (preserved list) — id=\(next.id, privacy: .public)")
+            onPlayNext?(next)
+            return
+        }
         tosLog.notice(
             "[navigation] playNext called — relatedVideos=\(self.relatedVideos.count) hasNext=\(self.hasNext)")
         guard let next = relatedVideos.first else { return }
@@ -101,10 +115,38 @@ extension TOSPlayerViewModel {
             }
             return
         }
+        if !relatedVideos.isEmpty, let idx = relatedVideos.firstIndex(where: { $0.id == videoId }) {
+            let prevIdx = idx > 0 ? idx - 1 : relatedVideos.count - 1
+            let prev = relatedVideos[prevIdx]
+            tosLog.notice(
+                "[navigation] playPrevious (list) — index=\(prevIdx)/\(self.relatedVideos.count) id=\(prev.id, privacy: .public)"
+            )
+            onPlayNext?(prev)
+            return
+        }
         tosLog.notice("[navigation] playPrevious called — hasPrevious=\(self.hasPrevious)")
         guard hasPrevious else { return }
         tosLog.notice("[navigation] playPrevious — navigating back")
         onPlayPrevious?()
+    }
+
+    /// Loads the saved local queue (`CurrentQueueStore`) into `relatedVideos` immediately
+    /// without waiting for WKWebView readiness or making any network request.
+    func loadLocalQueueRelatedVideos() async {
+        guard playlistId == CurrentQueueStore.playlistID else { return }
+        let queueVideos = await CurrentQueueStore.shared.videos
+        guard !Task.isCancelled, !queueVideos.isEmpty else { return }
+        relatedVideos = queueVideos.enumerated().map { idx, item in
+            var v = item
+            v.playlistId = CurrentQueueStore.playlistID
+            v.playlistIndex = idx
+            return v
+        }
+        hasPreservedRelatedVideos = true
+        hasPrevious = queueVideos.count > 1
+        tosLog.notice(
+            "[navigation] local queue — \(self.relatedVideos.count) item(s), skipping network fetch"
+        )
     }
 
     /// Cache-first fetch of related videos for swipe-left navigation.
@@ -112,7 +154,46 @@ extension TOSPlayerViewModel {
     /// same search fallback when fetchNextInfo returns 0 results.
     /// Results are filtered against `seenVideoIds` to prevent loop-back.
     func fetchRelatedVideos() async {
+        guard !hasPreservedRelatedVideos else { return }
         let videoId = videoId
+
+        // When playing a local Favorite Mix / CurrentQueue item, use the saved queue
+        // list directly without fetching suggestions or playlist items from the network.
+        if playlistId == CurrentQueueStore.playlistID {
+            await loadLocalQueueRelatedVideos()
+            if !relatedVideos.isEmpty { return }
+        }
+
+        // When playing a Mix or Playlist item, load the playlist's video list under the player.
+        if let pid = playlistId, !pid.isEmpty, pid != CurrentQueueStore.playlistID {
+            if let nextInfo = try? await api.fetchNextInfo(videoId: videoId, playlistId: pid),
+                !nextInfo.relatedVideos.isEmpty
+            {
+                relatedVideos = nextInfo.relatedVideos.filter { !$0.isShort }
+                chapters = nextInfo.chapters
+                if !relatedVideos.isEmpty { hasPrevious = true }
+                tosLog.notice(
+                    "[navigation] playlist /next — \(self.relatedVideos.count) item(s) for playlistId=\(pid, privacy: .public)"
+                )
+                return
+            }
+            if let group = try? await api.fetchPlaylistVideos(playlistId: pid),
+                !group.videos.isEmpty
+            {
+                relatedVideos = group.videos.filter { !$0.isShort }.enumerated().map { idx, item in
+                    var v = item
+                    if v.playlistId == nil { v.playlistId = pid }
+                    if v.playlistIndex == nil { v.playlistIndex = idx }
+                    return v
+                }
+                tosLog.notice(
+                    "[navigation] playlist /browse fallback — \(self.relatedVideos.count) item(s) for playlistId=\(pid, privacy: .public)"
+                )
+                if !relatedVideos.isEmpty { hasPrevious = true }
+                return
+            }
+        }
+
         let cached = await VideoPreloadCache.shared.consume(videoId: videoId)
         if let cachedNextInfo = cached.nextInfo {
             let isStale = cached.staleFields.contains(.nextInfo)

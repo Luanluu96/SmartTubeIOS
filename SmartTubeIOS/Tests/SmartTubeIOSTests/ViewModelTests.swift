@@ -826,6 +826,22 @@ struct BrowseViewModelTests {
         #expect(vm.isAuthRequired)
         #expect(!mock.calls.contains { $0.method == "fetchPlaylistVideos" })
     }
+    @Test("homeMixVideos groups Mix and Playlist items separately from homeRegularVideos")
+    func homeMixVideosSeparatedFromRegular() async {
+        let mock = MockInnerTubeAPI()
+        let regular = makeVideo("vid1")
+        let mix = Video(id: "mixStart", title: "My Mix", channelTitle: "YouTube", playlistId: "RDmixStart")
+        let playlist = Video(id: "PL123", title: "Saved Playlist", channelTitle: "Channel", playlistId: "PL123")
+        mock.homeRowsResult = [VideoGroup(title: "Home", videos: [regular, mix])]
+        mock.subscriptionsResult = VideoGroup(title: "Subs", videos: [playlist])
+
+        let vm = HomeViewModel(api: mock)
+        vm.load()
+        await waitForShortPreloadCompletion(vm)
+
+        #expect(vm.homeRegularVideos.map(\.id) == ["vid1"])
+        #expect(Set(vm.homeMixVideos.map(\.id)) == Set(["mixStart", "PL123"]))
+    }
 }
 
 // MARK: - SearchViewModelTests

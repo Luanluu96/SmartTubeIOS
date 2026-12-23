@@ -93,16 +93,34 @@ struct StatsForNerdsOverlay: View {
 
 struct RelatedVideosView: View {
     let videos: [Video]
+    var currentVideoId: String? = nil
     let onSelect: (Video) -> Void
 
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 8) {
-                ForEach(videos) { video in
-                    VideoCardView(video: video, compact: true)
-                        .padding(.horizontal)
-                        .onTapGesture { onSelect(video) }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    ForEach(videos) { video in
+                        VideoCardView(video: video, compact: true)
+                            .padding(.horizontal)
+                            .padding(.vertical, 4)
+                            .background(
+                                video.id == currentVideoId
+                                    ? Color.accentColor.opacity(0.12)
+                                    : Color.clear
+                            )
+                            .id(video.id)
+                            .onTapGesture { onSelect(video) }
+                    }
                 }
+            }
+            .onAppear {
+                guard let id = currentVideoId else { return }
+                proxy.scrollTo(id, anchor: .center)
+            }
+            .onChange(of: currentVideoId) { _, id in
+                guard let id else { return }
+                withAnimation { proxy.scrollTo(id, anchor: .center) }
             }
         }
     }

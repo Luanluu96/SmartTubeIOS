@@ -18,7 +18,10 @@ import Observation
 @Observable
 @MainActor
 public final class WatchLaterMembershipStore {
-    public static let shared = WatchLaterMembershipStore()
+    public static let shared = WatchLaterMembershipStore(
+        storage: ListStorage.shared,
+        migrateFromDefaults: .standard
+    )
 
     private static let defaultsKey = "com.smarttube.watchLaterMembership"
 
@@ -33,12 +36,28 @@ public final class WatchLaterMembershipStore {
     /// does — and remove them again (#157).
     private var savedVideos: [String: Video] = [:]
 
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        videoIds = Set(defaults.stringArray(forKey: Self.defaultsKey) ?? [])
+    init(storage: any KeyValueStorage, migrateFromDefaults: UserDefaults? = nil) {
+        self.storage = storage
+        if let decoded = ListStorage.loadCodable(
+            [String].self,
+            forKey: Self.defaultsKey,
+            from: storage,
+            migrateFromDefaults: migrateFromDefaults
+        ) {
+            videoIds = Set(decoded)
+        } else if let defaults = migrateFromDefaults,
+            let legacy = defaults.stringArray(forKey: Self.defaultsKey)
+        {
+            videoIds = Set(legacy)
+            ListStorage.saveCodable(Array(videoIds), forKey: Self.defaultsKey, to: storage)
+        }
     }
 
-    private let defaults: UserDefaults
+    convenience init(defaults: UserDefaults = .standard) {
+        self.init(storage: UserDefaultsKeyValueStorage(defaults: defaults), migrateFromDefaults: defaults)
+    }
+
+    private let storage: any KeyValueStorage
 
     public func contains(_ videoId: String) -> Bool {
         videoIds.contains(videoId)
@@ -93,6 +112,6 @@ public final class WatchLaterMembershipStore {
     }
 
     private func persist() {
-        defaults.set(Array(videoIds), forKey: Self.defaultsKey)
+        ListStorage.saveCodable(Array(videoIds), forKey: Self.defaultsKey, to: storage)
     }
 }

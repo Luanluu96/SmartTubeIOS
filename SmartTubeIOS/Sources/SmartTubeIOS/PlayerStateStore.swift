@@ -81,6 +81,10 @@ public final class PlayerStateStore {
         vm.isLoading ? vm.history.last : currentVideo
     }
 
+    /// Set to true by TOSPlayerView when the user taps PiP so PlayerView
+    /// automatically starts Picture-in-Picture as soon as AVPlayer is ready.
+    var pendingAutoStartPiP = false
+
     // MARK: - Imperative dismiss hook
 
     /// Set by LandscapePresenter's coordinator when a full-screen player is presented.

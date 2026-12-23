@@ -13,6 +13,7 @@ extension Notification.Name {
     static let openChannel = Notification.Name("com.smarttube.openChannel")
     /// Posted when a feature requests navigation to the Search tab (e.g. empty-state CTA).
     static let navigateToSearch = Notification.Name("com.smarttube.navigateToSearch")
+    static let pauseAllOnlinePlayers = Notification.Name("com.smarttube.pauseAllOnlinePlayers")
     // hideVideoFromFeed and hideChannelFromFeed are defined in SmartTubeIOSCore/FeedFeedbackNotifications.swift
 }
 
@@ -171,6 +172,19 @@ public struct VideoCardView: View {
                     Label("Open Channel", systemImage: AppSymbol.personRectangle)
                 }
             }
+            if LocalFavoritePlaylistStore.shared.isFavorite(video.id) {
+                Button(role: .destructive) {
+                    LocalFavoritePlaylistStore.shared.removeAllFavorites(videoId: video.id)
+                } label: {
+                    Label("Unfavorite", systemImage: AppSymbol.heartFill)
+                }
+            } else {
+                Button {
+                    LocalFavoritePlaylistStore.shared.addSingleVideo(video)
+                } label: {
+                    Label("Save to Common Favorites", systemImage: AppSymbol.heart)
+                }
+            }
             if authService.isSignedIn {
                 if effectivePlaylistId == "WL" {
                     Button(role: .destructive) {
@@ -268,6 +282,19 @@ public struct VideoCardView: View {
                 Label("Play Incognito", systemImage: "eyeglasses")
             }
             #endif
+            if LocalFavoritePlaylistStore.shared.isFavorite(video.id) {
+                Button(role: .destructive) {
+                    LocalFavoritePlaylistStore.shared.removeAllFavorites(videoId: video.id)
+                } label: {
+                    Label("Unfavorite", systemImage: AppSymbol.heartFill)
+                }
+            } else {
+                Button {
+                    LocalFavoritePlaylistStore.shared.addSingleVideo(video)
+                } label: {
+                    Label("Save to Common Favorites", systemImage: AppSymbol.heart)
+                }
+            }
             if authService.isSignedIn {
                 Button(role: .destructive) {
                     Task {
@@ -442,7 +469,7 @@ public struct VideoCardView: View {
                     if video.isLive { liveBadge }
                 }
                 .overlay(alignment: .topTrailing) {
-                    if WatchLaterMembershipStore.shared.contains(video.id) { watchLaterSavedBadge }
+                    topTrailingBadges
                 }
 
             VStack(alignment: .leading, spacing: 2) {
@@ -500,7 +527,7 @@ public struct VideoCardView: View {
                     if let label = uploadDateLabel { durationBadge(label) }
                 }
                 .overlay(alignment: .topTrailing) {
-                    if WatchLaterMembershipStore.shared.contains(video.id) { watchLaterSavedBadge }
+                    topTrailingBadges
                 }
             VStack(alignment: .leading, spacing: 3) {
                 Text(displayTitle)
@@ -715,6 +742,33 @@ public struct VideoCardView: View {
             .clipShape(Circle())
             .padding(4)
             .accessibilityLabel(Text("Saved to Watch Later", bundle: .module))
+    }
+
+    @ViewBuilder
+    private var topTrailingBadges: some View {
+        let isFav = LocalFavoritePlaylistStore.shared.isFavorite(video.id)
+        let isWL = WatchLaterMembershipStore.shared.contains(video.id)
+        if isFav || isWL {
+            HStack(spacing: 2) {
+                if isFav {
+                    favoriteSavedBadge
+                }
+                if isWL {
+                    watchLaterSavedBadge
+                }
+            }
+        }
+    }
+
+    private var favoriteSavedBadge: some View {
+        Image(systemName: AppSymbol.heartFill)
+            .font(.caption2)
+            .padding(5)
+            .background(.black.opacity(0.75))
+            .foregroundStyle(.red)
+            .clipShape(Circle())
+            .padding(4)
+            .accessibilityLabel("Saved in Favorites")
     }
 }
 

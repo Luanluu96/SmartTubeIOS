@@ -126,6 +126,9 @@ public struct PlayerView: View {
 
     public var body: some View {
         bodyWithLifecycleModifiers
+            .onReceive(NotificationCenter.default.publisher(for: .pauseAllOnlinePlayers)) { _ in
+                vm.player.pause()
+            }
     }
 
     // MARK: - Lifecycle + full player body

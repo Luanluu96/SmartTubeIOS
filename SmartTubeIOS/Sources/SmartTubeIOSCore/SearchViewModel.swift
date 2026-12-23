@@ -216,16 +216,35 @@ public final class ChannelViewModel {
     public private(set) var isLoading: Bool = false
     public var error: Error?
 
+    private struct CachedChannel: Codable {
+        let channel: Channel
+        let tabs: [ChannelTab]
+        let selectedTab: ChannelTab?
+        let videos: [Video]
+        let shorts: [Video]
+        let nextPageToken: String?
+        let savedAt: Date
+    }
+
     private let api: any InnerTubeAPIProtocol
+    private let feedCache: any KeyValueStorage
     private var nextPageToken: String?
     private var tabCache: [String: (videos: [Video], nextPageToken: String?)] = [:]
     private var hideObserverTasks: [Task<Void, Never>] = []
 
     private static let videosTabParams = "EgZ2aWRlb3PyBgQKAjoA"
 
-    public init(api: any InnerTubeAPIProtocol = InnerTubeAPI()) {
+    public init(
+        api: any InnerTubeAPIProtocol = InnerTubeAPI(),
+        feedCache: any KeyValueStorage = ListStorage.feedCache
+    ) {
         self.api = api
+        self.feedCache = feedCache
         observeFeedHideNotifications()
+    }
+
+    private static func cacheKey(for channelId: String) -> String {
+        "channel:\(channelId)"
     }
 
     public func load(channelId: String) {
@@ -233,6 +252,21 @@ public final class ChannelViewModel {
     }
 
     func loadAsync(channelId: String) async {
+        if channel == nil,
+            let cached = ListStorage.loadCodable(
+                CachedChannel.self,
+                forKey: Self.cacheKey(for: channelId),
+                from: feedCache,
+                migrateFromDefaults: nil
+            )
+        {
+            channel = cached.channel
+            tabs = cached.tabs
+            selectedTab = cached.selectedTab
+            videos = cached.videos
+            shorts = cached.shorts
+            nextPageToken = cached.nextPageToken
+        }
         isLoading = true
         defer { isLoading = false }
         tabCache = [:]
@@ -269,8 +303,23 @@ public final class ChannelViewModel {
             }
             var seen = Set<String>()
             shorts = (home.videos + videos).filter { $0.isShort && seen.insert($0.id).inserted }
+            ListStorage.saveCodable(
+                CachedChannel(
+                    channel: ch,
+                    tabs: nonShortTabs,
+                    selectedTab: selectedTab,
+                    videos: videos,
+                    shorts: shorts,
+                    nextPageToken: nextPageToken,
+                    savedAt: Date()
+                ),
+                forKey: Self.cacheKey(for: channelId),
+                to: feedCache
+            )
         } catch {
-            self.error = error
+            if channel == nil {
+                self.error = error
+            }
         }
     }
 

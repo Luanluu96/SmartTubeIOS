@@ -57,9 +57,18 @@ public final class BrowseViewModel {
 
     // MARK: - Dependencies
 
+    private struct CachedBrowseSection: Codable {
+        let videoGroups: [VideoGroup]
+        let subscribedChannels: [Channel]
+        let recommendedShortsVideos: [Video]
+        let mostRelevantVideos: [Video]
+        let savedAt: Date
+    }
+
     private let api: any InnerTubeAPIProtocol
     private let localHistory: LocalWatchHistoryStore
     private let watchLaterMembership: WatchLaterMembershipStore
+    private let feedCache: any KeyValueStorage
     private var fetchTask: Task<Void, Never>?
     private var enrichTask: Task<Void, Never>?
     /// When `false`, the History section returns empty content rather than fetching from YouTube.
@@ -81,10 +90,12 @@ public final class BrowseViewModel {
     public init(
         api: any InnerTubeAPIProtocol = InnerTubeAPI(), initialSection: BrowseSection? = nil,
         localHistory: LocalWatchHistoryStore = .shared,
-        watchLaterMembership: WatchLaterMembershipStore = .shared
+        watchLaterMembership: WatchLaterMembershipStore = .shared,
+        feedCache: any KeyValueStorage = ListStorage.feedCache
     ) {
         self.localHistory = localHistory
         self.watchLaterMembership = watchLaterMembership
+        self.feedCache = feedCache
         self.api = api
         if let initial = initialSection {
             // Ensure the initial section appears in the picker list.
@@ -93,7 +104,44 @@ public final class BrowseViewModel {
             }
             currentSection = initial
         }
+        _ = restoreSectionFromCache(currentSection)
         observeFeedHideNotifications()
+    }
+
+    private static func cacheKey(for section: BrowseSection) -> String {
+        "browse_section:\(section.type.rawValue)"
+    }
+
+    @discardableResult
+    private func restoreSectionFromCache(_ section: BrowseSection) -> Bool {
+        guard
+            let cached = ListStorage.loadCodable(
+                CachedBrowseSection.self,
+                forKey: Self.cacheKey(for: section),
+                from: feedCache,
+                migrateFromDefaults: nil
+            ),
+            !cached.videoGroups.isEmpty || !cached.subscribedChannels.isEmpty
+        else { return false }
+        videoGroups = cached.videoGroups
+        subscribedChannels = cached.subscribedChannels
+        recommendedShortsVideos = cached.recommendedShortsVideos
+        mostRelevantVideos = cached.mostRelevantVideos
+        loadedAt = cached.savedAt
+        isAuthRequired = false
+        return true
+    }
+
+    private func saveSectionToCache(_ section: BrowseSection) {
+        guard !isAuthRequired, !videoGroups.isEmpty || !subscribedChannels.isEmpty else { return }
+        let snapshot = CachedBrowseSection(
+            videoGroups: videoGroups,
+            subscribedChannels: subscribedChannels,
+            recommendedShortsVideos: recommendedShortsVideos,
+            mostRelevantVideos: mostRelevantVideos,
+            savedAt: loadedAt ?? Date()
+        )
+        ListStorage.saveCodable(snapshot, forKey: Self.cacheKey(for: section), to: feedCache)
     }
 
     // MARK: - Feed hide handling
@@ -124,6 +172,7 @@ public final class BrowseViewModel {
             Task { [weak self] in
                 for await _ in NotificationCenter.default.notifications(named: .activeChannelDidChange) {
                     guard let self, self.hasAuthToken else { continue }
+                    self.feedCache.removeAll()
                     self.loadContent(refresh: true, source: "channelSwitch")
                 }
             })
@@ -133,6 +182,7 @@ public final class BrowseViewModel {
         for i in videoGroups.indices {
             videoGroups[i].videos.removeAll { $0.id == id }
         }
+        saveSectionToCache(currentSection)
     }
 
     /// Keeps an open Watch Later section in step with adds/removes made in this app, instead
@@ -157,6 +207,7 @@ public final class BrowseViewModel {
         for i in videoGroups.indices {
             videoGroups[i].videos.removeAll { $0.channelId == id }
         }
+        saveSectionToCache(currentSection)
     }
 
     // MARK: - Section selection
@@ -203,13 +254,20 @@ public final class BrowseViewModel {
             "loadContent source=\(source) section=\(target.title) refresh=\(refresh) channels=\(chCount) videos=\(vCount) loading=\(loading)"
         )
         if refresh {
+            let allowCacheRestore =
+                source == "select"
+                || source == "reload"
             videoGroups = []
             subscribedChannels = []
             recommendedShortsVideos = []
+            mostRelevantVideos = []
             loadedAt = nil
             consecutiveEmptyShortPages = 0
             enrichTask?.cancel()
             enrichTask = nil
+            if allowCacheRestore {
+                _ = restoreSectionFromCache(target)
+            }
         }
         // UI-testing synchronous inject: when `--uitesting-inject-recommended-ids=<ids>`
         // is present and the target section is `.recommended`, populate videoGroups
@@ -309,7 +367,8 @@ public final class BrowseViewModel {
             // Signed in — reload everything
             loadContent(refresh: true, source: "updateAuthToken")
         } else if wasAuthenticated {
-            // Signed out — reload auth-gated sections to show local content instead
+            // Signed out — clear cached account feeds and reload auth-gated sections
+            feedCache.removeAll()
             let authSections: Set<BrowseSection.SectionType> = [.subscriptions, .channels]
             if authSections.contains(currentSection.type) {
                 loadContent(refresh: true, source: "updateAuthToken.signOut")
@@ -354,7 +413,9 @@ public final class BrowseViewModel {
                     } else {
                         browseLog.error("❌ \(section.title) error: \(String(describing: error))")
                     }
-                    self.error = error
+                    if videoGroups.isEmpty && subscribedChannels.isEmpty {
+                        self.error = error
+                    }
                 }
             }
         }
@@ -508,6 +569,12 @@ public final class BrowseViewModel {
                 videoGroups = videos.isEmpty ? [] : [VideoGroup(title: "Playlists", videos: videos)]
             }
 
+        case .localPlaylists:
+            if !Task.isCancelled {
+                isAuthRequired = false
+                videoGroups = []
+            }
+
         case .channels:
             if hasAuthToken {
                 let channels = try await api.fetchSubscribedChannels()
@@ -611,7 +678,10 @@ public final class BrowseViewModel {
         case .settings:
             break
         }
-        if !Task.isCancelled { loadedAt = Date() }
+        if !Task.isCancelled {
+            loadedAt = Date()
+            saveSectionToCache(section)
+        }
     }
 
     private func fetchNextPage(for section: BrowseSection, autoChainDepth: Int = 0) async {

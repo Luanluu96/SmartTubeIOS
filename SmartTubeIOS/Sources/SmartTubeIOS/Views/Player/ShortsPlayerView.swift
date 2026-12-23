@@ -302,6 +302,13 @@ public struct ShortsPlayerView: View {
             .toolbar(.hidden, for: .tabBar)
             #endif
             .ignoresSafeArea()
+            .onReceive(NotificationCenter.default.publisher(for: .pauseAllOnlinePlayers)) { _ in
+                #if os(iOS)
+                vm.pause()
+                #else
+                vm.player.pause()
+                #endif
+            }
             .onAppear {
                 if vm.currentVideoId == videos[currentIndex].id {
                     if vm.wasPlayingBeforeSuspend { vm.resume() }

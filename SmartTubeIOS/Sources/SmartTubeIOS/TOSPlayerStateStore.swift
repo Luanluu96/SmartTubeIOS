@@ -155,7 +155,12 @@ public final class TOSPlayerStateStore {
     /// If the same video is already loaded and playing, just expands.
     /// `incognito` (#94) is not honored when re-expanding an already-loaded video —
     /// its vm was already created with whatever incognito value applied at that time.
-    public func play(video: Video, api: InnerTubeAPI, incognito: Bool = false) {
+    public func play(
+        video: Video,
+        api: InnerTubeAPI,
+        incognito: Bool = false,
+        preservedRelatedVideos: [Video]? = nil
+    ) {
         tosStoreLog.notice(
             "[TOSPlayerStateStore] play — id=\(video.id) currentPresentation=\(String(describing: self.presentation))")
 
@@ -193,7 +198,11 @@ public final class TOSPlayerStateStore {
             thumbnailURL: video.thumbnailURL, playlistId: video.playlistId, playlistIndex: video.playlistIndex,
             startTime: 0, isIncognito: incognito, api: api)
         newVM.seenVideoIds = seenVideoIds
-        newVM.setNavigationContext(hasPrevious: !history.isEmpty)
+        if let preserved = preservedRelatedVideos, !preserved.isEmpty {
+            newVM.relatedVideos = preserved
+            newVM.hasPreservedRelatedVideos = true
+        }
+        newVM.setNavigationContext(hasPrevious: !history.isEmpty || newVM.hasPreservedRelatedVideos)
         // Wire swipe-navigation callbacks here (not in TOSPlayerView.onAppear) so
         // every vm created by a swipe-driven play() — not just the first — gets
         // working onPlayNext/onPlayPrevious. SwiftUI's .onAppear fires once per
@@ -201,12 +210,24 @@ public final class TOSPlayerStateStore {
         // under an already-presented TOSPlayerView, so re-wiring only on initial
         // appearance would leave the second-and-later vm's callbacks nil.
         // [weak self] avoids a retain cycle: self -> vm -> closure -> self.
-        newVM.onPlayNext = { [weak self] next in
-            self?.play(video: next, api: api)
+        newVM.onPlayNext = { [weak self, weak newVM] next in
+            let list = preservedRelatedVideos ?? newVM?.relatedVideos
+            self?.play(
+                video: next,
+                api: api,
+                incognito: incognito,
+                preservedRelatedVideos: (list?.isEmpty == false) ? list : nil
+            )
         }
-        newVM.onPlayPrevious = { [weak self] in
+        newVM.onPlayPrevious = { [weak self, weak newVM] in
             guard let prev = self?.popHistory() else { return }
-            self?.play(video: prev, api: api)
+            let list = preservedRelatedVideos ?? newVM?.relatedVideos
+            self?.play(
+                video: prev,
+                api: api,
+                incognito: incognito,
+                preservedRelatedVideos: (list?.isEmpty == false) ? list : nil
+            )
         }
         self.vm = newVM
         self.currentVideo = video

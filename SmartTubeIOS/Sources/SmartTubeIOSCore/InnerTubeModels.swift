@@ -25,6 +25,12 @@ public struct NextInfo: Sendable, Codable {
     public let relatedVideos: [Video]
     public let likeStatus: LikeStatus
     public let chapters: [Chapter]
+
+    public init(relatedVideos: [Video], likeStatus: LikeStatus, chapters: [Chapter]) {
+        self.relatedVideos = relatedVideos
+        self.likeStatus = likeStatus
+        self.chapters = chapters
+    }
 }
 
 // MARK: - Comment

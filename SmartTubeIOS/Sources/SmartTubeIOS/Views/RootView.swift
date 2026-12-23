@@ -107,6 +107,9 @@ public struct RootView: View {
 enum AppSection: String, CaseIterable, Identifiable {
     case home = "Home"
     case search = "Search"
+    #if !os(tvOS)
+    case downloads = "Downloads"
+    #endif
     case account = "Account"
 
     var id: String { rawValue }
@@ -115,6 +118,9 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .home: return AppSymbol.home
         case .search: return AppSymbol.search
+        #if !os(tvOS)
+        case .downloads: return AppSymbol.downloadCircle
+        #endif
         case .account: return AppSymbol.personCircle
         }
     }
@@ -124,6 +130,9 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .home: HomeView(api: api)
         case .search: SearchView()
+        #if !os(tvOS)
+        case .downloads: OfflineDownloadsView()
+        #endif
         case .account: AccountView()
         }
     }
@@ -220,7 +229,16 @@ struct MainTabView: View {
             }
         )
         #endif
-        TabView(selection: $selectedTab) {
+        let tabSelection = Binding<AppSection>(
+            get: { selectedTab },
+            set: { newTab in
+                if newTab == .home && selectedTab == .home {
+                    NotificationCenter.default.post(name: .scrollToHomeTop, object: nil)
+                }
+                selectedTab = newTab
+            }
+        )
+        TabView(selection: tabSelection) {
             ForEach(AppSection.allCases) { section in
                 NavigationStack { section.destination(api: api) }
                     // Capture the bottom safe-area inset as seen from inside the tab
@@ -412,7 +430,16 @@ struct MainTVTabView: View {
     @Environment(AuthService.self) private var auth
 
     var body: some View {
-        TabView(selection: $selectedTab) {
+        let tabSelection = Binding<AppSection>(
+            get: { selectedTab },
+            set: { newTab in
+                if newTab == .home && selectedTab == .home {
+                    NotificationCenter.default.post(name: .scrollToHomeTop, object: nil)
+                }
+                selectedTab = newTab
+            }
+        )
+        TabView(selection: tabSelection) {
             ForEach(AppSection.allCases) { section in
                 NavigationStack { section.destination(api: api) }
                     .tabItem {
@@ -486,7 +513,7 @@ struct MainSidebarView: View {
                             .tag(section)
                     }
                 }
-                .navigationTitle("SmartTube")
+                .navigationTitle("TubeContinue")
                 if auth.isSignedIn {
                     Divider()
                     HStack {

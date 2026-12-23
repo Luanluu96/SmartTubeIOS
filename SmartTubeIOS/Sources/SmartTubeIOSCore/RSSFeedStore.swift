@@ -19,15 +19,18 @@ public actor RSSFeedStore {
     // MARK: - State
 
     private var feeds: [UUID: RSSFeedInfo] = [:]
-    private let defaults: UserDefaults
+    private let storage: any KeyValueStorage
 
     // MARK: - Init
 
     private init() {
-        self.defaults = .standard
-        if let data = UserDefaults.standard.data(forKey: Self.udKey),
-            let decoded = try? JSONDecoder().decode([String: RSSFeedInfo].self, from: data)
-        {
+        self.storage = ListStorage.shared
+        if let decoded = ListStorage.loadCodable(
+            [String: RSSFeedInfo].self,
+            forKey: Self.udKey,
+            from: self.storage,
+            migrateFromDefaults: .standard
+        ) {
             feeds = Dictionary(
                 uniqueKeysWithValues: decoded.compactMap { k, v in
                     UUID(uuidString: k).map { ($0, v) }
@@ -39,10 +42,28 @@ public actor RSSFeedStore {
     /// Pass a unique `suiteName` string to get a fully isolated store.
     init(suiteName: String) {
         let ud = UserDefaults(suiteName: suiteName) ?? .standard
-        self.defaults = ud
-        if let data = ud.data(forKey: Self.udKey),
-            let decoded = try? JSONDecoder().decode([String: RSSFeedInfo].self, from: data)
-        {
+        self.storage = UserDefaultsKeyValueStorage(defaults: ud)
+        if let decoded = ListStorage.loadCodable(
+            [String: RSSFeedInfo].self,
+            forKey: Self.udKey,
+            from: self.storage,
+            migrateFromDefaults: nil
+        ) {
+            feeds = Dictionary(
+                uniqueKeysWithValues: decoded.compactMap { k, v in
+                    UUID(uuidString: k).map { ($0, v) }
+                })
+        }
+    }
+
+    init(storage: any KeyValueStorage) {
+        self.storage = storage
+        if let decoded = ListStorage.loadCodable(
+            [String: RSSFeedInfo].self,
+            forKey: Self.udKey,
+            from: storage,
+            migrateFromDefaults: nil
+        ) {
             feeds = Dictionary(
                 uniqueKeysWithValues: decoded.compactMap { k, v in
                     UUID(uuidString: k).map { ($0, v) }
@@ -86,9 +107,7 @@ public actor RSSFeedStore {
 
     private func persist() {
         let dict = Dictionary(uniqueKeysWithValues: feeds.map { ($0.key.uuidString, $0.value) })
-        if let data = try? JSONEncoder().encode(dict) {
-            defaults.set(data, forKey: Self.udKey)
-        }
+        ListStorage.saveCodable(dict, forKey: Self.udKey, to: storage)
         let value = dict
         Task { await iCloudSyncManager.shared.push(.rssFeeds, value) }
     }

@@ -99,11 +99,7 @@ extension PlaybackViewModel {
                 }
             }
             #if canImport(UIKit)
-            do {
-                try AVAudioSession.sharedInstance().setActive(true)
-            } catch {
-                playerLog.error("[fix12] AVAudioSession setActive failed: \(error.localizedDescription)")
-            }
+            AudioSessionCoordinator.setActiveDetached(true)
             setupRemoteCommandCenter()
             UIApplication.shared.isIdleTimerDisabled = true
             #endif
@@ -254,11 +250,7 @@ extension PlaybackViewModel {
     public func handleForeground() {
         guard player.currentItem != nil else { return }
         #if canImport(UIKit)
-        do {
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch {
-            playerLog.error("AVAudioSession reactivation failed: \(error.localizedDescription)")
-        }
+        AudioSessionCoordinator.setActiveDetached(true)
         #endif
         // Resume only if we consider ourselves to be in playing state.
         // isPlaying is kept in sync with player.rate via KVO, so this only fires
@@ -389,12 +381,8 @@ extension PlaybackViewModel {
         // re-activating here (rather than waiting until readyToPlay) closes the gap
         // during which PlayerRemoteXPC reports err=-12860/-12785 and the widget is absent.
         setupRemoteCommandCenter()
-        do {
-            try AVAudioSession.sharedInstance().setActive(true)
-            playerLog.notice("[loadAsync] AVAudioSession activated early (lock-screen pre-seed)")
-        } catch {
-            playerLog.error("[loadAsync] early setActive failed: \(error.localizedDescription)")
-        }
+        await AudioSessionCoordinator.setActive(true)
+        playerLog.notice("[loadAsync] AVAudioSession activated early (lock-screen pre-seed)")
         updateNowPlayingInfo()
         #endif
 
@@ -557,11 +545,7 @@ extension PlaybackViewModel {
                 }
                 #if canImport(UIKit)
                 setupRemoteCommandCenter()
-                do {
-                    try AVAudioSession.sharedInstance().setActive(true)
-                } catch {
-                    playerLog.error("[loadAsync] local: AVAudioSession setActive failed: \(error.localizedDescription)")
-                }
+                await AudioSessionCoordinator.setActive(true)
                 #endif
                 player.rate = Float(settings.playbackSpeed)
                 isPlaying = true
@@ -1076,12 +1060,8 @@ extension PlaybackViewModel {
             // Re-activate the audio session. stop() calls setActive(false) to release
             // the session to other apps; without this call on the next load() the player
             // starts silently because AVFoundation cannot acquire the inactive session.
-            do {
-                try AVAudioSession.sharedInstance().setActive(true)
-                playerLog.notice("[loadAsync] AVAudioSession activated before playback")
-            } catch {
-                playerLog.error("[loadAsync] AVAudioSession setActive(true) failed: \(error.localizedDescription)")
-            }
+            await AudioSessionCoordinator.setActive(true)
+            playerLog.notice("[loadAsync] AVAudioSession activated before playback")
             #endif
             playerLog.notice(
                 "[loadAsync] setting rate=\(self.settings.playbackSpeed) — player.timeControlStatus=\(self.player.timeControlStatus.rawValue) isAudioOnlyMode=\(self.isAudioOnlyMode)"
@@ -1190,11 +1170,7 @@ extension PlaybackViewModel {
         parkedVideoId = currentVideo?.id
         isPlaying = false
         #if canImport(UIKit)
-        do {
-            try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        } catch {
-            playerLog.error("AVAudioSession deactivation failed: \(error.localizedDescription)")
-        }
+        AudioSessionCoordinator.setActiveDetached(false, options: .notifyOthersOnDeactivation)
         #endif
         loadTask?.cancel()
         loadTask = nil
@@ -1348,8 +1324,27 @@ extension PlaybackViewModel {
             // Fresh cache hit: use immediately (no network).
             // Stale cache hit: stale data was already returned by consume() — revalidate silently in background.
             // Full miss: live blocking fetch so relatedVideos is populated before the panel opens.
+            // For Mix/Playlist items, always fetch with playlistId so relatedVideos reflects the playlist.
+            let playlistId =
+                (video.playlistId != nil && video.playlistId != CurrentQueueStore.playlistID)
+                ? video.playlistId : nil
             let nextInfo: NextInfo?
-            if let cachedNext = cached.nextInfo, !cached.staleFields.contains(.nextInfo) {
+            if let playlistId {
+                let nextFromAPI = try? await api.fetchNextInfo(videoId: video.id, playlistId: playlistId)
+                if let nextFromAPI, !nextFromAPI.relatedVideos.isEmpty {
+                    nextInfo = nextFromAPI
+                } else if let group = try? await api.fetchPlaylistVideos(playlistId: playlistId),
+                    !group.videos.isEmpty
+                {
+                    nextInfo = NextInfo(
+                        relatedVideos: group.videos,
+                        likeStatus: nextFromAPI?.likeStatus ?? .none,
+                        chapters: nextFromAPI?.chapters ?? []
+                    )
+                } else {
+                    nextInfo = nextFromAPI
+                }
+            } else if let cachedNext = cached.nextInfo, !cached.staleFields.contains(.nextInfo) {
                 playerLog.notice("cache HIT: nextInfo chapters=\(cachedNext.chapters.count) (skipping network)")
                 nextInfo = cachedNext
             } else if let staleNext = cached.nextInfo, cached.staleFields.contains(.nextInfo) {
@@ -1371,7 +1366,10 @@ extension PlaybackViewModel {
             guard !Task.isCancelled else { return }
 
             if let nextInfo, !nextInfo.relatedVideos.isEmpty {
-                relatedVideos = nextInfo.relatedVideos.filter { $0.id != video.id }
+                relatedVideos =
+                    playlistId != nil
+                    ? nextInfo.relatedVideos.filter { !$0.isShort }
+                    : nextInfo.relatedVideos.filter { $0.id != video.id }
                 hasNext = !relatedVideos.isEmpty
             } else {
                 let fallbackQuery = video.title.isEmpty ? nil : video.title

@@ -17,6 +17,7 @@ struct SmartTubeApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        MMKVStorageBootstrap.configure()
         let api = InnerTubeAPI()
         _api = State(initialValue: api)
         _authService = State(initialValue: AuthService())

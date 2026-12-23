@@ -125,9 +125,12 @@ public final class HomeViewModel {
         mergedVideos = deduped
     }
 
-    /// Non-Short videos from the interleaved home feed.
-    /// Used by `homeShelves` to populate the main grid (Shorts are shown separately).
-    public var homeRegularVideos: [Video] { mergedVideos.filter { !$0.isShort } }
+    /// Non-Short, non-Mix videos from the interleaved home feed.
+    /// Used by `homeShelves` to populate the main grid (Shorts and Mixes are shown separately).
+    public var homeRegularVideos: [Video] { mergedVideos.filter { !$0.isShort && !$0.isMixOrPlaylist } }
+
+    /// Mix and Playlist items from the interleaved home feed, grouped for the Home stack.
+    public var homeMixVideos: [Video] { mergedVideos.filter { !$0.isShort && $0.isMixOrPlaylist } }
 
     /// Short videos for the dedicated Shorts row.
     /// Sources (in priority order, deduplicated by video ID):
@@ -144,7 +147,24 @@ public final class HomeViewModel {
 
     // MARK: - Dependencies
 
+    private struct CachedHomeSection: Codable {
+        let id: String
+        let videos: [Video]
+        let nextPageToken: String?
+    }
+
+    private struct CachedHomeFeed: Codable {
+        let sections: [CachedHomeSection]
+        let shortsVideos: [Video]
+        let shortsNextPageToken: String?
+        let mergedVideos: [Video]
+        let savedAt: Date
+    }
+
+    private static let cacheKey = "home_feed"
+
     private let api: any InnerTubeAPIProtocol
+    private let feedCache: any KeyValueStorage
     private var loadTask: Task<Void, Never>?
     private var hideObserverTasks: [Task<Void, Never>] = []
     /// Tracks whether a non-nil auth token has been set. Used to distinguish a
@@ -152,10 +172,52 @@ public final class HomeViewModel {
     /// so that token refreshes during video playback do not trigger a feed reload.
     private var hasAuthToken: Bool = false
 
-    public init(api: any InnerTubeAPIProtocol = InnerTubeAPI()) {
+    public init(
+        api: any InnerTubeAPIProtocol = InnerTubeAPI(),
+        feedCache: any KeyValueStorage = ListStorage.feedCache
+    ) {
         self.api = api
+        self.feedCache = feedCache
         self.sections = Self.shelfSections.map { SectionState(section: $0) }
+        restoreFromCache()
         observeFeedHideNotifications()
+    }
+
+    private func restoreFromCache() {
+        guard
+            let cached = ListStorage.loadCodable(
+                CachedHomeFeed.self,
+                forKey: Self.cacheKey,
+                from: feedCache,
+                migrateFromDefaults: nil
+            )
+        else { return }
+        for i in sections.indices {
+            if let match = cached.sections.first(where: { $0.id == sections[i].id }), !match.videos.isEmpty {
+                sections[i].videos = match.videos
+                sections[i].nextPageToken = match.nextPageToken
+                sections[i].isLoading = false
+                sections[i].hasFailed = false
+            }
+        }
+        shortsVideos = cached.shortsVideos
+        shortsNextPageToken = cached.shortsNextPageToken
+        mergedVideos = cached.mergedVideos
+        loadedAt = cached.savedAt
+    }
+
+    private func saveToCache() {
+        guard !mergedVideos.isEmpty || sections.contains(where: { !$0.videos.isEmpty }) else { return }
+        let snapshot = CachedHomeFeed(
+            sections: sections.map {
+                CachedHomeSection(id: $0.id, videos: $0.videos, nextPageToken: $0.nextPageToken)
+            },
+            shortsVideos: shortsVideos,
+            shortsNextPageToken: shortsNextPageToken,
+            mergedVideos: mergedVideos,
+            savedAt: loadedAt ?? Date()
+        )
+        ListStorage.saveCodable(snapshot, forKey: Self.cacheKey, to: feedCache)
     }
 
     // MARK: - Feed hide handling
@@ -189,6 +251,7 @@ public final class HomeViewModel {
             sections[i].videos.removeAll { $0.id == id }
         }
         mergedVideos.removeAll { $0.id == id }
+        saveToCache()
     }
 
     public func removeChannel(id: String) {
@@ -196,6 +259,7 @@ public final class HomeViewModel {
             sections[i].videos.removeAll { $0.channelId == id }
         }
         mergedVideos.removeAll { $0.channelId == id }
+        saveToCache()
     }
 
     /// Cancels all in-flight and background work (the main load task, the
@@ -213,16 +277,11 @@ public final class HomeViewModel {
     public func load() {
         loadTask?.cancel()
         shortsPreloadTask?.cancel()
-        loadedAt = nil
         isRefreshing = true
-        shortsVideos = []
-        mergedVideos = []
         for i in sections.indices {
-            sections[i].videos = []
-            sections[i].isLoading = true
+            sections[i].isLoading = sections[i].videos.isEmpty
             sections[i].isLoadingMore = false
             sections[i].hasFailed = false
-            sections[i].nextPageToken = nil
         }
 
         loadTask = Task {
@@ -243,30 +302,29 @@ public final class HomeViewModel {
                 for await (sectionId, videos, token) in group {
                     guard !Task.isCancelled else { break }
                     if let idx = sections.firstIndex(where: { $0.id == sectionId }) {
-                        sections[idx].videos = videos
-                        sections[idx].nextPageToken = token
-                        sections[idx].isLoading = false
-                        sections[idx].hasFailed = videos.isEmpty
-                        // Show the first-arrived section immediately as a flat list so
-                        // the user sees content right away.  We do NOT interleave here —
-                        // that avoids re-ordering cards when the second section arrives.
-                        if mergedVideos.isEmpty, !videos.isEmpty {
-                            mergedVideos = videos
+                        if !videos.isEmpty || sections[idx].videos.isEmpty {
+                            sections[idx].videos = videos
+                            sections[idx].nextPageToken = token
                         }
+                        sections[idx].isLoading = false
+                        sections[idx].hasFailed = sections[idx].videos.isEmpty
                     }
                 }
             }
-            // Both sections are now loaded. Rebuild the full interleaved list once,
-            // replacing the partial first-arrived list. This is a single atomic swap
-            // rather than incremental insertions, so existing card positions don't jump.
+            // Both sections are now loaded. Build the full interleaved list once
+            // so Home updates a single time on initial load or refresh.
             rebuildMergedVideos()
-            shortsVideos = await fetchedShortsResult.0
-            shortsNextPageToken = await fetchedShortsResult.1
+            let (fetchedShorts, fetchedShortsToken) = await fetchedShortsResult
+            if !fetchedShorts.isEmpty || shortsVideos.isEmpty {
+                shortsVideos = fetchedShorts
+                shortsNextPageToken = fetchedShortsToken
+            }
             // Fill the initial threshold (6 iOS / 8 tvOS) quickly.
             // Further pages are loaded lazily as the user scrolls to the last card.
             await loadMoreShortsIfNeeded()
             isRefreshing = false
             loadedAt = Date()
+            saveToCache()
             let merged = self.mergedVideos
             let mergedShorts = merged.filter { $0.isShort }.count
             homeLog.notice(
@@ -289,6 +347,8 @@ public final class HomeViewModel {
             // during video playback keep the same sign-in state and must not
             // wipe and reload the home feed.
             load()
+        } else if token == nil && wasAuthenticated {
+            feedCache.removeValue(forKey: Self.cacheKey)
         }
     }
 
