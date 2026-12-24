@@ -88,7 +88,9 @@ public struct BrowseView: View {
 
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if vm.isAuthRequired && !auth.isSignedIn { guestBanner }
+                if vm.isAuthRequired && !auth.isSignedIn {
+                    guestBanner.trailingSafeAreaPadding()
+                }
                 ShortsRowSection(
                     videos: allVideos,
                     onSelect: { selectVideo($0, from: allVideos) },
@@ -101,10 +103,11 @@ public struct BrowseView: View {
                     scrollAxis: axis
                 )
                 if vm.isLoading {
-                    ProgressView().frame(maxWidth: .infinity).padding()
+                    ProgressView().frame(maxWidth: .infinity).padding().trailingSafeAreaPadding()
                 }
             }
         }
+        .horizontalScrollEdgeToEdge()
     }
 
     private func selectVideo(_ video: Video, from groupVideos: [Video]) {
@@ -326,9 +329,10 @@ struct VideoRowSection: View {
                     #endif
                 }
             }
-            .padding(.horizontal)
+            .horizontalScrollContentPadding()
             .padding(.vertical, 4)
         }
+        .horizontalScrollEdgeToEdge()
         #if os(tvOS)
         .focusSection()
         #endif

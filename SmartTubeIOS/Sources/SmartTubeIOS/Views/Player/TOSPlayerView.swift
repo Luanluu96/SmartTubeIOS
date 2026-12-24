@@ -949,6 +949,9 @@ public struct TOSPlayerView: View {
         return VStack(alignment: .leading, spacing: 0) {
             if !vm.videoTitle.isEmpty {
                 HStack(alignment: .top, spacing: 8) {
+                    if !isPortrait {
+                        closeSuggestionsButton()
+                    }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(vm.videoTitle)
                             .font(.headline)
@@ -974,23 +977,20 @@ public struct TOSPlayerView: View {
                     }
                     Spacer(minLength: 0)
                     favoriteButton(vm: vm, compact: true)
-                    if !isPortrait {
-                        closeSuggestionsButton()
-                    }
                 }
                 .padding(.horizontal)
                 .padding(.vertical, 10)
                 Divider()
             }
 
-            HStack {
+            HStack(spacing: 8) {
+                if !isPortrait && vm.videoTitle.isEmpty {
+                    closeSuggestionsButton()
+                }
                 Text("Up Next")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                if !isPortrait && vm.videoTitle.isEmpty {
-                    closeSuggestionsButton()
-                }
             }
             .padding(.horizontal)
             .padding(.top, 10)

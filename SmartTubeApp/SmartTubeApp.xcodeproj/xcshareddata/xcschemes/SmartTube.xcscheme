@@ -16,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "92FF8ABD9CCECACCB7D9D2F1"
-               BuildableName = "SmartTubeDownloadWidget.appex"
+               BuildableName = "TubeContinueDownloadWidget.appex"
                BlueprintName = "SmartTubeDownloadWidget"
                ReferencedContainer = "container:SmartTubeApp.xcodeproj">
             </BuildableReference>
@@ -30,7 +30,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "5A4C56D3A7C36BE68C3C3CE0"
-               BuildableName = "SmartTube.app"
+               BuildableName = "TubeContinue.app"
                BlueprintName = "SmartTube"
                ReferencedContainer = "container:SmartTubeApp.xcodeproj">
             </BuildableReference>
@@ -76,7 +76,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "5A4C56D3A7C36BE68C3C3CE0"
-            BuildableName = "SmartTube.app"
+            BuildableName = "TubeContinue.app"
             BlueprintName = "SmartTube"
             ReferencedContainer = "container:SmartTubeApp.xcodeproj">
          </BuildableReference>
@@ -101,7 +101,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "5A4C56D3A7C36BE68C3C3CE0"
-            BuildableName = "SmartTube.app"
+            BuildableName = "TubeContinue.app"
             BlueprintName = "SmartTube"
             ReferencedContainer = "container:SmartTubeApp.xcodeproj">
          </BuildableReference>

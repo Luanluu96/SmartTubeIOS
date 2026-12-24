@@ -312,6 +312,8 @@ public struct SettingsView: View {
                 .accessibilityIdentifier("settings.hideLiveShortsToggle")
             Toggle("Hide Video Premieres", isOn: $store.settings.hideVideoPremieres)
                 .accessibilityIdentifier("settings.hideVideoPremieresToggle")
+            Toggle("Hide Mixes & Playlists", isOn: $store.settings.hideMixPlaylists)
+                .accessibilityIdentifier("settings.hideMixPlaylistsToggle")
             Toggle("Per-Device Recommendations", isOn: $store.settings.perDeviceRecommendationsEnabled)
                 .accessibilityIdentifier("settings.perDeviceRecommendationsToggle")
             Toggle("Hide Watched Videos", isOn: $store.settings.hideWatchedVideos)

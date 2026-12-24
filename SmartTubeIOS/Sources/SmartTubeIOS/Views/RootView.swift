@@ -21,6 +21,7 @@ public struct RootView: View {
     #endif
     @State private var cardDownloadAlertItem: DownloadAlertItem?
     @State private var isLandscapeLayout = false
+    @State private var trailingSafeAreaInset: CGFloat = 0
 
     public init() {}
 
@@ -43,10 +44,16 @@ public struct RootView: View {
             #endif
         }
         .environment(\.isLandscapeLayout, isLandscapeLayout)
+        .environment(\.trailingSafeAreaInset, trailingSafeAreaInset)
         .onGeometryChange(for: Bool.self) {
             $0.size.width > $0.size.height
         } action: {
             isLandscapeLayout = $0
+        }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.safeAreaInsets.trailing
+        } action: {
+            trailingSafeAreaInset = $0
         }
         .tint(store.settings.accentColor.color)
         .preferredColorScheme(store.settings.themeName.colorScheme)

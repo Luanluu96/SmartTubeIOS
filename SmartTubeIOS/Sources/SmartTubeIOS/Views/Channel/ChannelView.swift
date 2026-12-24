@@ -161,9 +161,10 @@ public struct ChannelView: View {
                         categoryChipButton(tab: tab).id(tab.id)
                     }
                 }
-                .padding(.horizontal, 16)
+                .horizontalScrollContentPadding(16)
                 .padding(.vertical, 10)
             }
+            .horizontalScrollEdgeToEdge()
             .onChange(of: vm.selectedTab) { _, tab in
                 guard let tab else { return }
                 withAnimation { proxy.scrollTo(tab.id, anchor: .center) }

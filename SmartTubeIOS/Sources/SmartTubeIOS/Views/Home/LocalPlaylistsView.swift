@@ -32,11 +32,12 @@ struct LocalPlaylistsView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         mixPlaylistsSection
-                        Divider().padding(.horizontal)
+                        Divider().padding(.horizontal).trailingSafeAreaPadding()
                         singleVideosSection
                     }
                     .padding(.vertical, 12)
                 }
+                .horizontalScrollEdgeToEdge()
             }
         }
         .navigationDestination(item: $selectedMixPlaylist) { mix in
@@ -105,12 +106,14 @@ struct LocalPlaylistsView: View {
                 .accessibilityIdentifier("localPlaylists.newMixButton")
             }
             .padding(.horizontal)
+            .trailingSafeAreaPadding()
 
             if favoriteStore.mixPlaylists.isEmpty {
                 Text("No mix playlists yet. Tap ♥ in the player or create one here.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal)
+                    .trailingSafeAreaPadding()
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 14) {
@@ -118,10 +121,11 @@ struct LocalPlaylistsView: View {
                             mixCard(mix)
                         }
                     }
-                    .padding(.horizontal)
+                    .horizontalScrollContentPadding()
                     .padding(.top, 8)
                     .padding(.bottom, 4)
                 }
+                .horizontalScrollEdgeToEdge()
                 .accessibilityIdentifier("localPlaylists.mixRow")
             }
         }
@@ -258,12 +262,14 @@ struct LocalPlaylistsView: View {
                 }
             }
             .padding(.horizontal)
+            .trailingSafeAreaPadding()
 
             if favoriteStore.singleVideos.isEmpty {
                 Text("No favorite single videos yet. Tap ♥ in the player to save a video here.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal)
+                    .trailingSafeAreaPadding()
             } else {
                 VideoGridSection(
                     videos: favoriteStore.singleVideos,
@@ -271,6 +277,7 @@ struct LocalPlaylistsView: View {
                         onSelectVideo(video, favoriteStore.singleVideos)
                     }
                 )
+                .trailingSafeAreaPadding()
             }
         }
     }

@@ -80,7 +80,7 @@ struct ShortsRowSection: View {
                         .accessibilityIdentifier("shorts.card.\(video.id)")
                 }
             }
-            .padding(.horizontal)
+            .horizontalScrollContentPadding()
             .padding(.top, 4)
             // Bottom padding gives the scroll indicator room to render without
             // being clipped by fixedSize(vertical: true) below.
@@ -90,6 +90,7 @@ struct ShortsRowSection: View {
         // height offered by a VStack parent (e.g. when pinned above a ScrollView).
         // fixedSize(vertical: true) makes it hug its content height instead.
         .fixedSize(horizontal: false, vertical: true)
+        .horizontalScrollEdgeToEdge()
         .accessibilityIdentifier(accessibilityID)
         .accessibilityValue("\(videos.count)")
 

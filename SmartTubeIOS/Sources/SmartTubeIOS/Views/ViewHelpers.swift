@@ -49,11 +49,73 @@ private struct IsLandscapeLayoutKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct TrailingSafeAreaInsetKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
 extension EnvironmentValues {
     /// `true` when the root window is wider than tall; set by `RootView`.
     var isLandscapeLayout: Bool {
         get { self[IsLandscapeLayoutKey.self] }
         set { self[IsLandscapeLayoutKey.self] = newValue }
+    }
+
+    /// Trailing safe-area inset of the root window (e.g. Dynamic Island / notch in iPhone landscape).
+    var trailingSafeAreaInset: CGFloat {
+        get { self[TrailingSafeAreaInsetKey.self] }
+        set { self[TrailingSafeAreaInsetKey.self] = newValue }
+    }
+}
+
+private struct HorizontalScrollContentPaddingModifier: ViewModifier {
+    let base: CGFloat
+    @Environment(\.trailingSafeAreaInset) private var trailingSafeAreaInset
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content
+            .padding(.leading, base)
+            .padding(.trailing, base + trailingSafeAreaInset)
+        #else
+        content.padding(.horizontal, base)
+        #endif
+    }
+}
+
+private struct TrailingSafeAreaPaddingModifier: ViewModifier {
+    @Environment(\.trailingSafeAreaInset) private var trailingSafeAreaInset
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content.padding(.trailing, trailingSafeAreaInset)
+        #else
+        content
+        #endif
+    }
+}
+
+extension View {
+    /// Allows a horizontal `ScrollView` (or a vertical `ScrollView` containing one) to extend
+    /// flush to the right screen edge on iPhone, including across landscape safe-area insets.
+    @ViewBuilder
+    func horizontalScrollEdgeToEdge() -> some View {
+        #if os(iOS)
+        self.ignoresSafeArea(.container, edges: .trailing)
+        #else
+        self
+        #endif
+    }
+
+    /// Pads horizontal scroll content with `base` on the leading edge and `base + trailingSafeAreaInset`
+    /// on the trailing edge on iOS so the last item clears the right safe area when scrolled to the end.
+    func horizontalScrollContentPadding(_ base: CGFloat = 16) -> some View {
+        modifier(HorizontalScrollContentPaddingModifier(base: base))
+    }
+
+    /// Restores trailing safe-area padding for non-carousel content inside a vertical `ScrollView`
+    /// that uses `horizontalScrollEdgeToEdge()`.
+    func trailingSafeAreaPadding() -> some View {
+        modifier(TrailingSafeAreaPaddingModifier())
     }
 }
 

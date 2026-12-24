@@ -158,9 +158,10 @@ public struct SearchView: View {
                         }
                     }
                 }
-                .padding(.horizontal)
+                .horizontalScrollContentPadding()
                 .padding(.vertical, 6)
             }
+            .horizontalScrollEdgeToEdge()
             Divider()
         }
     }
@@ -177,7 +178,7 @@ public struct SearchView: View {
             .filter { !hideVideoPremieres || !$0.isUpcoming }
         return ScrollView {
             if vm.isLoading && vm.results.isEmpty && vm.channels.isEmpty {
-                ProgressView().frame(maxWidth: .infinity).padding()
+                ProgressView().frame(maxWidth: .infinity).padding().trailingSafeAreaPadding()
             }
             if !vm.channels.isEmpty {
                 channelsSection
@@ -189,6 +190,7 @@ public struct SearchView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal)
                         .padding(.top, 8)
+                        .trailingSafeAreaPadding()
                 }
                 VideoGridSection(
                     videos: displayResults,
@@ -207,11 +209,13 @@ public struct SearchView: View {
                     },
                     loadMore: vm.loadMore
                 )
+                .trailingSafeAreaPadding()
             }
             if vm.isLoading && (!vm.results.isEmpty || !vm.channels.isEmpty) {
-                ProgressView().frame(maxWidth: .infinity).padding()
+                ProgressView().frame(maxWidth: .infinity).padding().trailingSafeAreaPadding()
             }
         }
+        .horizontalScrollEdgeToEdge()
         .accessibilityIdentifier("search.results")
         #if os(iOS)
         .scrollDismissesKeyboard(.immediately)
@@ -226,6 +230,7 @@ public struct SearchView: View {
                 .font(.headline)
                 .padding(.horizontal)
                 .padding(.top, 8)
+                .trailingSafeAreaPadding()
             #if os(tvOS)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 24) {
@@ -244,9 +249,10 @@ public struct SearchView: View {
                         channelCardButton(channel)
                     }
                 }
-                .padding(.horizontal)
+                .horizontalScrollContentPadding()
                 .padding(.vertical, 4)
             }
+            .horizontalScrollEdgeToEdge()
             #endif
         }
         .accessibilityIdentifier("search.channels")

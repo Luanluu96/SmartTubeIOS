@@ -210,9 +210,10 @@ public struct HomeView: View {
                         chipButton(section: section).id(section.id)
                     }
                 }
-                .padding(.horizontal, 16)
+                .horizontalScrollContentPadding(16)
                 .padding(.vertical, 10)
             }
+            .horizontalScrollEdgeToEdge()
             // Keep the selected chip in view when the section changes by swipe (#159) or
             // App Intent, not by tapping the chip.
             .onChange(of: selectedSection) { _, section in
@@ -384,9 +385,12 @@ public struct HomeView: View {
                 let regularVideos = homeVM.homeRegularVideos.filter {
                     !store.settings.hideMostRelevantSection || !$0.isMostRelevant
                 }
-                let mixVideos = homeVM.homeMixVideos.filter {
-                    !store.settings.hideMostRelevantSection || !$0.isMostRelevant
-                }
+                let mixVideos =
+                    store.settings.hideMixPlaylists
+                    ? []
+                    : homeVM.homeMixVideos.filter {
+                        !store.settings.hideMostRelevantSection || !$0.isMostRelevant
+                    }
                 let shortsVideos = hideShorts ? [] : homeVM.homeShortsVideos
                 // ShortsRowSection is placed OUTSIDE the ScrollView so it stays
                 // pinned at the top while the video grid scrolls beneath it.
@@ -416,16 +420,18 @@ public struct HomeView: View {
                                     onSelect: { selectVideo($0, from: regularVideos) },
                                     loadMore: { homeVM.loadMoreMerged() }
                                 )
+                                .trailingSafeAreaPadding()
                                 #if os(iOS)
                                 .contentShape(Rectangle())
                                 .simultaneousGesture(sectionSwipe)
                                 #endif
                                 let isLoadingMore = homeVM.sections.contains { $0.isLoadingMore }
                                 if isLoadingMore {
-                                    ProgressView().frame(maxWidth: .infinity).padding()
+                                    ProgressView().frame(maxWidth: .infinity).padding().trailingSafeAreaPadding()
                                 }
                             }
                         }
+                        .horizontalScrollEdgeToEdge()
                         .refreshable { homeVM.load() }
                         .onReceive(NotificationCenter.default.publisher(for: .scrollToHomeTop)) { _ in
                             withAnimation {
@@ -458,6 +464,7 @@ public struct HomeView: View {
                     .background(Color.secondary.opacity(0.15), in: Capsule())
             }
             .padding(.horizontal)
+            .trailingSafeAreaPadding()
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
@@ -465,10 +472,11 @@ public struct HomeView: View {
                         mixStackCard(video: video, in: videos)
                     }
                 }
-                .padding(.horizontal)
+                .horizontalScrollContentPadding()
                 .padding(.top, 8)
                 .padding(.bottom, 4)
             }
+            .horizontalScrollEdgeToEdge()
             .accessibilityIdentifier("home.mixGroupStack")
         }
         .padding(.top, 12)
@@ -504,6 +512,7 @@ public struct HomeView: View {
                     .background(Color.secondary.opacity(0.15), in: Capsule())
             }
             .padding(.horizontal)
+            .trailingSafeAreaPadding()
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
@@ -511,9 +520,10 @@ public struct HomeView: View {
                         liveChannelItem(video: video)
                     }
                 }
-                .padding(.horizontal)
+                .horizontalScrollContentPadding()
                 .padding(.vertical, 4)
             }
+            .horizontalScrollEdgeToEdge()
             .accessibilityIdentifier("home.liveChannelsRow")
         }
         .padding(.top, 12)
@@ -818,7 +828,7 @@ public struct HomeView: View {
                                 .frame(height: 0)
                                 .id("home.sectionScrollTop")
                             if selectedSection.type == .playlists, queueVideosCount > 0 {
-                                currentQueueRow
+                                currentQueueRow.trailingSafeAreaPadding()
                             }
                             if selectedSection.type == .live {
                                 let liveChannelVideos = distinctLiveChannelVideos(from: gridVideos)
@@ -833,6 +843,7 @@ public struct HomeView: View {
                                         .padding(.horizontal)
                                         .padding(.top, 16)
                                         .padding(.bottom, 4)
+                                        .trailingSafeAreaPadding()
                                 }
                                 VideoRowSection(videos: group.videos, onSelect: { selectVideo($0, from: group.videos) })
                             }
@@ -859,12 +870,14 @@ public struct HomeView: View {
                                         }
                                     }
                                 )
+                                .trailingSafeAreaPadding()
                             }
                             if sectionVM.isLoading {
-                                ProgressView().frame(maxWidth: .infinity).padding()
+                                ProgressView().frame(maxWidth: .infinity).padding().trailingSafeAreaPadding()
                             }
                         }
                     }
+                    .horizontalScrollEdgeToEdge()
                     .accessibilityIdentifier("home.sectionFeed")
                     .refreshable { sectionVM.loadContent(refresh: true) }
                     .onReceive(NotificationCenter.default.publisher(for: .scrollToHomeTop)) { _ in
