@@ -43,107 +43,121 @@ extension InnerTubeAPI {
             return str.count > 2000 ? String(str.prefix(2000)) + "\n...(truncated)" : str
         }
 
-        func walkShelfContents(_ obj: Any, depth: Int = 0) -> [Video] {
-            guard depth < 50 else {
-                tubeLog.warning("walkShelfContents: depth limit (50) reached — skipping subtree")
-                return []
-            }
+        func walkShelfContents(_ root: Any) -> [Video] {
             var videos: [Video] = []
-            if let dict = obj as? [String: Any] {
-                if let vr = dict["videoRenderer"] as? [String: Any], let v = parseVideoRenderer(vr) {
-                    videos.append(v)
-                } else if let ri = dict["richItemRenderer"] as? [String: Any],
-                    let content = ri["content"] as? [String: Any]
-                {
-                    if let vr = content["videoRenderer"] as? [String: Any],
-                        let v = parseVideoRenderer(vr)
-                    {
+            var stack: [(Any, Int)] = [(root, 0)]
+            while let (obj, depth) = stack.popLast() {
+                guard depth < 50 else {
+                    tubeLog.warning("walkShelfContents: depth limit (50) reached — skipping subtree")
+                    continue
+                }
+                if let dict = obj as? [String: Any] {
+                    if let vr = dict["videoRenderer"] as? [String: Any], let v = parseVideoRenderer(vr) {
                         videos.append(v)
-                    } else if let reel = content["reelItemRenderer"] as? [String: Any],
-                        let v = parseReelItemRenderer(reel)
+                    } else if let ri = dict["richItemRenderer"] as? [String: Any],
+                        let content = ri["content"] as? [String: Any]
                     {
-                        videos.append(v)
+                        if let vr = content["videoRenderer"] as? [String: Any],
+                            let v = parseVideoRenderer(vr)
+                        {
+                            videos.append(v)
+                        } else if let reel = content["reelItemRenderer"] as? [String: Any],
+                            let v = parseReelItemRenderer(reel)
+                        {
+                            videos.append(v)
+                        } else {
+                            let contentKeys = content.keys.sorted()
+                            let isAd = contentKeys.contains(where: { adRendererKeys.contains($0) })
+                            if isAd {
+                                tubeLog.debug(
+                                    "walkShelfContents: skipping ad richItemRenderer keys=\(contentKeys, privacy: .public)"
+                                )
+                            } else {
+                                tubeLog.notice(
+                                    "walkShelfContents: unrecognised richItemRenderer — add key to adRendererKeys if it is an ad\nkeys=\(contentKeys, privacy: .public)\nJSON=\(dumpJSON(content), privacy: .public)"
+                                )
+                                for value in content.values.reversed() {
+                                    stack.append((value, depth + 1))
+                                }
+                            }
+                        }
                     } else {
-                        let contentKeys = content.keys.sorted()
-                        let isAd = contentKeys.contains(where: { adRendererKeys.contains($0) })
+                        let dictKeys = dict.keys.sorted()
+                        let isAd = dictKeys.contains(where: { adRendererKeys.contains($0) })
                         if isAd {
                             tubeLog.debug(
-                                "walkShelfContents: skipping ad richItemRenderer keys=\(contentKeys, privacy: .public)")
+                                "walkShelfContents: skipping ad renderer keys=\(dictKeys, privacy: .public)")
                         } else {
-                            tubeLog.notice(
-                                "walkShelfContents: unrecognised richItemRenderer — add key to adRendererKeys if it is an ad\nkeys=\(contentKeys, privacy: .public)\nJSON=\(dumpJSON(content), privacy: .public)"
-                            )
-                            for value in content.values { videos += walkShelfContents(value, depth: depth + 1) }
+                            for value in dict.values.reversed() {
+                                stack.append((value, depth + 1))
+                            }
                         }
                     }
-                } else {
-                    let dictKeys = dict.keys.sorted()
-                    let isAd = dictKeys.contains(where: { adRendererKeys.contains($0) })
-                    if isAd {
-                        tubeLog.debug("walkShelfContents: skipping ad renderer keys=\(dictKeys, privacy: .public)")
-                    } else {
-                        for value in dict.values { videos += walkShelfContents(value, depth: depth + 1) }
+                } else if let arr = obj as? [Any] {
+                    for item in arr.reversed() {
+                        stack.append((item, depth + 1))
                     }
                 }
-            } else if let arr = obj as? [Any] {
-                for item in arr { videos += walkShelfContents(item, depth: depth + 1) }
             }
             return videos
         }
 
-        func walk(_ obj: Any, depth: Int = 0) {
-            guard depth < 50 else {
-                tubeLog.warning("parseHomeSections: walk depth limit (50) reached — skipping subtree")
-                return
-            }
-            if let dict = obj as? [String: Any] {
-                if let shelf = dict["richShelfRenderer"] as? [String: Any] {
-                    let title = (shelf["title"] as? [String: Any]).flatMap { extractText($0) }
-                    let videos = walkShelfContents(shelf["contents"] as Any)
-                    if !videos.isEmpty {
-                        rows.append(VideoGroup(title: title, videos: videos, layout: .row))
+        func walk(_ root: Any) {
+            var stack: [(Any, Int)] = [(root, 0)]
+            while let (obj, depth) = stack.popLast() {
+                guard depth < 50 else {
+                    tubeLog.warning("parseHomeSections: walk depth limit (50) reached — skipping subtree")
+                    continue
+                }
+                if let dict = obj as? [String: Any] {
+                    if let shelf = dict["richShelfRenderer"] as? [String: Any] {
+                        let title = (shelf["title"] as? [String: Any]).flatMap { extractText($0) }
+                        let videos = walkShelfContents(shelf["contents"] as Any)
+                        if !videos.isEmpty {
+                            rows.append(VideoGroup(title: title, videos: videos, layout: .row))
+                        }
+                        continue
                     }
-                    return
-                }
-                if let shelf = dict["reelShelfRenderer"] as? [String: Any] {
-                    let title = (shelf["title"] as? [String: Any]).flatMap { extractText($0) }
-                    let videos = walkShelfContents(shelf["items"] as Any)
-                    if !videos.isEmpty {
-                        rows.append(VideoGroup(title: title, videos: videos, layout: .row))
+                    if let shelf = dict["reelShelfRenderer"] as? [String: Any] {
+                        let title = (shelf["title"] as? [String: Any]).flatMap { extractText($0) }
+                        let videos = walkShelfContents(shelf["items"] as Any)
+                        if !videos.isEmpty {
+                            rows.append(VideoGroup(title: title, videos: videos, layout: .row))
+                        }
+                        continue
                     }
-                    return
-                }
-                if let contItem = dict["continuationItemRenderer"] as? [String: Any],
-                    let contEndpoint = contItem["continuationEndpoint"] as? [String: Any],
-                    let contCmd = contEndpoint["continuationCommand"] as? [String: Any],
-                    let ct = contCmd["token"] as? String
-                {
-                    continuationToken = ct
-                    return
-                }
-                // Log any richSectionRenderer whose inner content is not a richShelfRenderer
-                // (ads and promos often appear as richSectionRenderer wrapping a non-shelf renderer)
-                if let section = dict["richSectionRenderer"] as? [String: Any],
-                    let content = section["content"] as? [String: Any]
-                {
-                    let contentKeys = content.keys.sorted()
-                    let isAd = contentKeys.contains(where: { adRendererKeys.contains($0) })
-                    if isAd {
-                        tubeLog.debug(
-                            "walk: skipping ad richSectionRenderer content keys=\(contentKeys, privacy: .public)")
-                    } else if !contentKeys.contains("richShelfRenderer") {
-                        tubeLog.notice(
-                            "walk: unrecognised richSectionRenderer — add key to adRendererKeys if it is an ad\nkeys=\(contentKeys, privacy: .public)\nJSON=\(dumpJSON(content), privacy: .public)"
-                        )
-                        for value in dict.values { walk(value, depth: depth + 1) }
-                    } else {
-                        for value in dict.values { walk(value, depth: depth + 1) }
+                    if let contItem = dict["continuationItemRenderer"] as? [String: Any],
+                        let contEndpoint = contItem["continuationEndpoint"] as? [String: Any],
+                        let contCmd = contEndpoint["continuationCommand"] as? [String: Any],
+                        let ct = contCmd["token"] as? String
+                    {
+                        continuationToken = ct
+                        continue
                     }
-                    return
+                    // Log any richSectionRenderer whose inner content is not a richShelfRenderer
+                    // (ads and promos often appear as richSectionRenderer wrapping a non-shelf renderer)
+                    if let section = dict["richSectionRenderer"] as? [String: Any],
+                        let content = section["content"] as? [String: Any]
+                    {
+                        let contentKeys = content.keys.sorted()
+                        let isAd = contentKeys.contains(where: { adRendererKeys.contains($0) })
+                        if isAd {
+                            tubeLog.debug(
+                                "walk: skipping ad richSectionRenderer content keys=\(contentKeys, privacy: .public)")
+                        } else if !contentKeys.contains("richShelfRenderer") {
+                            tubeLog.notice(
+                                "walk: unrecognised richSectionRenderer — add key to adRendererKeys if it is an ad\nkeys=\(contentKeys, privacy: .public)\nJSON=\(dumpJSON(content), privacy: .public)"
+                            )
+                            for value in dict.values.reversed() { stack.append((value, depth + 1)) }
+                        } else {
+                            for value in dict.values.reversed() { stack.append((value, depth + 1)) }
+                        }
+                        continue
+                    }
+                    for value in dict.values.reversed() { stack.append((value, depth + 1)) }
+                } else if let arr = obj as? [Any] {
+                    for item in arr.reversed() { stack.append((item, depth + 1)) }
                 }
-                for value in dict.values { walk(value, depth: depth + 1) }
-            } else if let arr = obj as? [Any] {
-                for item in arr { walk(item, depth: depth + 1) }
             }
         }
 
@@ -181,252 +195,278 @@ extension InnerTubeAPI {
         // Handles WEB (videoRenderer, richItemRenderer, compactVideoRenderer),
         // WEB grid (gridVideoRenderer), and TVHTML5 tileRenderer (subs/history/home on TV client).
         // Matches Android MediaServiceCore ItemWrapper renderer dispatch order.
-        func walk(_ obj: Any, depth: Int = 0) {
-            // Limit recursion depth to guard against unbounded/cyclic structures, while still
-            // covering all known YouTube structures: WEB client reaches depth ~6, TVHTML5
-            // home/history reach depth ~8, and the real FEsubscriptions response — which wraps
-            // every tileRenderer inside an extra tvSecondaryNavRenderer/tvSecondaryNavSectionRenderer
-            // "tabs" layer (one tab per subscribed channel) — needs depth 13 to reach tileRenderer.
-            // 16 leaves a little headroom above that.
-            guard depth < 16 else {
-                tubeLog.warning("parseVideoGroup: walk depth limit (16) reached — skipping subtree")
-                return
+        func walk(_ root: Any) {
+            enum WalkFrame {
+                case node(Any, depth: Int)
+                case beginSection([String: Any], depth: Int, isMostRelevant: Bool)
+                case markMostRelevant(startIndex: Int)
+                case restoreDate(Date?)
             }
-            if let dict = obj as? [String: Any] {
-                // TVHTML5 gridRenderer stores its continuation in
-                // gridRenderer.continuations[0].nextContinuationData.continuation.
-                // Check this independently of the renderer dispatch below so we still
-                // recurse into gridRenderer.items to collect the video tiles.
-                if let continuations = dict["continuations"] as? [[String: Any]],
-                    let token = continuations.first
-                        .flatMap({ $0["nextContinuationData"] as? [String: Any] })
-                        .flatMap({ $0["continuation"] as? String })
-                {
-                    nextPageToken = token
-                }
 
-                // TVHTML5 top-level browse response wrapper — jump straight to content.
-                // tvBrowseRenderer wraps everything inside a deep nav/surface stack
-                // (tvSecondaryNavRenderer → tvSecondaryNavSectionRenderer → tabRenderer →
-                //  tvSurfaceContentRenderer → sectionListRenderer) that adds ~15 levels of
-                // depth before reaching the first tileRenderer. Pass-through each wrapper
-                // so we don't burn depth budget on structural-only nodes.
-                if let r = dict["tvBrowseRenderer"] as? [String: Any] {
-                    walk(r["content"] as Any, depth: depth + 1)
-                    return
-                }
-                if let r = dict["tvSecondaryNavRenderer"] as? [String: Any] {
-                    walk(r["sections"] as Any, depth: depth + 1)
-                    return
-                }
-                if let r = dict["tvSecondaryNavSectionRenderer"] as? [String: Any] {
-                    walk(r["tabs"] as Any, depth: depth + 1)
-                    return
-                }
-                if let r = dict["tabRenderer"] as? [String: Any] {
-                    walk(r["content"] as Any, depth: depth + 1)
-                    return
-                }
-                if let r = dict["tvSurfaceContentRenderer"] as? [String: Any] {
-                    walk(r["content"] as Any, depth: depth + 1)
-                    return
-                }
-                if let r = dict["sectionListRenderer"] as? [String: Any] {
-                    // Check for TV-style continuation token here too.
-                    if let continuations = r["continuations"] as? [[String: Any]],
-                        let token = continuations.first
-                            .flatMap({ $0["nextContinuationData"] as? [String: Any] })
-                            .flatMap({ $0["continuation"] as? String })
-                    {
-                        nextPageToken = token
+            var stack: [WalkFrame] = [.node(root, depth: 0)]
+            while let frame = stack.popLast() {
+                switch frame {
+                case .restoreDate(let prevDate):
+                    currentSectionDate = prevDate
+                case .markMostRelevant(let startIndex):
+                    for index in startIndex..<videos.count {
+                        videos[index].isMostRelevant = true
                     }
-                    if let contents = r["contents"] as? [[String: Any]] {
-                        for section in contents {
-                            // TODO: This copies Android behavior partially for filtering 'Most Relevant' section
-                            // and also solves the issue of Subscriptions feed videos not being in correct chronological order (https://github.com/yuliskov/MediaServiceCore/blob/master/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/gen/BrowseHelper.kt#L321-L330)
-                            // There is another renderer "gridRenderer" that might come up but along with "shelfRenderer", however
-                            // it's structure is unclear to me. For now this is good enough and it should
-                            // not break existing behaviour
-                            let renderer = section["shelfRenderer"] as? [String: Any]
-                            if renderer != nil {
-                                shelfRendererIndex += 1
-                            }
-                            let horizontalItems =
-                                (renderer?["content"] as? [String: Any])?["horizontalListRenderer"] as? [String: Any]
-                            let items = horizontalItems?["items"] as? [[String: Any]]
-                            let isMostRelevant =
-                                shelfRendererIndex == 1
-                                && items?.count != 3
-                                && items?.allSatisfy { $0["tileRenderer"] is [String: Any] } == true
-                            let firstVideoIndex = videos.count
-                            walk(section, depth: depth + 1)
+                case .beginSection(let section, let depth, let isMostRelevant):
+                    if isMostRelevant {
+                        stack.append(.markMostRelevant(startIndex: videos.count))
+                    }
+                    stack.append(.node(section, depth: depth))
+                case .node(let obj, let depth):
+                    // Limit traversal depth to guard against unbounded/cyclic structures, while still
+                    // covering all known YouTube structures: WEB client reaches depth ~6, TVHTML5
+                    // home/history reach depth ~8, and the real FEsubscriptions response — which wraps
+                    // every tileRenderer inside an extra tvSecondaryNavRenderer/tvSecondaryNavSectionRenderer
+                    // "tabs" layer (one tab per subscribed channel) — needs depth 13 to reach tileRenderer.
+                    // 16 leaves a little headroom above that.
+                    guard depth < 16 else {
+                        tubeLog.warning("parseVideoGroup: walk depth limit (16) reached — skipping subtree")
+                        continue
+                    }
+                    if let dict = obj as? [String: Any] {
+                        // TVHTML5 gridRenderer stores its continuation in
+                        // gridRenderer.continuations[0].nextContinuationData.continuation.
+                        // Check this independently of the renderer dispatch below so we still
+                        // recurse into gridRenderer.items to collect the video tiles.
+                        if let continuations = dict["continuations"] as? [[String: Any]],
+                            let token = continuations.first
+                                .flatMap({ $0["nextContinuationData"] as? [String: Any] })
+                                .flatMap({ $0["continuation"] as? String })
+                        {
+                            nextPageToken = token
+                        }
 
-                            if isMostRelevant {
-                                for index in firstVideoIndex..<videos.count {
-                                    videos[index].isMostRelevant = true
+                        // TVHTML5 top-level browse response wrapper — jump straight to content.
+                        // tvBrowseRenderer wraps everything inside a deep nav/surface stack
+                        // (tvSecondaryNavRenderer → tvSecondaryNavSectionRenderer → tabRenderer →
+                        //  tvSurfaceContentRenderer → sectionListRenderer) that adds ~15 levels of
+                        // depth before reaching the first tileRenderer. Pass-through each wrapper
+                        // so we don't burn depth budget on structural-only nodes.
+                        if let r = dict["tvBrowseRenderer"] as? [String: Any] {
+                            stack.append(.node(r["content"] as Any, depth: depth + 1))
+                            continue
+                        }
+                        if let r = dict["tvSecondaryNavRenderer"] as? [String: Any] {
+                            stack.append(.node(r["sections"] as Any, depth: depth + 1))
+                            continue
+                        }
+                        if let r = dict["tvSecondaryNavSectionRenderer"] as? [String: Any] {
+                            stack.append(.node(r["tabs"] as Any, depth: depth + 1))
+                            continue
+                        }
+                        if let r = dict["tabRenderer"] as? [String: Any] {
+                            stack.append(.node(r["content"] as Any, depth: depth + 1))
+                            continue
+                        }
+                        if let r = dict["tvSurfaceContentRenderer"] as? [String: Any] {
+                            stack.append(.node(r["content"] as Any, depth: depth + 1))
+                            continue
+                        }
+                        if let r = dict["sectionListRenderer"] as? [String: Any] {
+                            // Check for TV-style continuation token here too.
+                            if let continuations = r["continuations"] as? [[String: Any]],
+                                let token = continuations.first
+                                    .flatMap({ $0["nextContinuationData"] as? [String: Any] })
+                                    .flatMap({ $0["continuation"] as? String })
+                            {
+                                nextPageToken = token
+                            }
+                            if let contents = r["contents"] as? [[String: Any]] {
+                                var sectionFrames: [WalkFrame] = []
+                                sectionFrames.reserveCapacity(contents.count)
+                                for section in contents {
+                                    let renderer = section["shelfRenderer"] as? [String: Any]
+                                    if renderer != nil {
+                                        shelfRendererIndex += 1
+                                    }
+                                    let horizontalItems =
+                                        (renderer?["content"] as? [String: Any])?["horizontalListRenderer"]
+                                        as? [String: Any]
+                                    let items = horizontalItems?["items"] as? [[String: Any]]
+                                    let isMostRelevant =
+                                        shelfRendererIndex == 1
+                                        && items?.count != 3
+                                        && items?.allSatisfy { $0["tileRenderer"] is [String: Any] } == true
+                                    sectionFrames.append(
+                                        .beginSection(section, depth: depth + 1, isMostRelevant: isMostRelevant))
+                                }
+                                for sectionFrame in sectionFrames.reversed() {
+                                    stack.append(sectionFrame)
+                                }
+                            } else {
+                                stack.append(.node(r["contents"] as Any, depth: depth + 1))
+                            }
+                            continue
+                        }
+                        if let r = dict["shelfRenderer"] as? [String: Any] {
+                            // Extract shelf-level continuation if present.
+                            if let contToken = (r["continuations"] as? [[String: Any]])?.first
+                                .flatMap({ $0["nextContinuationData"] as? [String: Any] })
+                                .flatMap({ $0["continuation"] as? String })
+                            {
+                                nextPageToken = contToken
+                            }
+                            stack.append(.node(r["content"] as Any, depth: depth + 1))
+                            continue
+                        }
+                        if let r = dict["horizontalListRenderer"] as? [String: Any] {
+                            // Extract continuation from horizontalListRenderer.continuations if present.
+                            if let contToken = (r["continuations"] as? [[String: Any]])?.first
+                                .flatMap({ $0["nextContinuationData"] as? [String: Any] })
+                                .flatMap({ $0["continuation"] as? String })
+                            {
+                                nextPageToken = contToken
+                            }
+                            stack.append(.node(r["items"] as Any, depth: depth + 1))
+                            continue
+                        }
+
+                        // TVHTML5 History groups tiles under itemSectionRenderer with a date
+                        // header ("Today", "Yesterday", "This week", …). Capture that header
+                        // and apply it as a fallback publishedAt for tiles with no explicit date.
+                        if let sectionRenderer = dict["itemSectionRenderer"] as? [String: Any] {
+                            let prevDate = currentSectionDate
+                            if let header = sectionRenderer["header"] as? [String: Any] {
+                                let headerTitle = extractSectionTitle(from: header)
+                                currentSectionDate = headerTitle.flatMap { parseSectionDate($0) }
+                                tubeLog.debug(
+                                    "parseVideoGroup: section '\(headerTitle ?? "nil", privacy: .public)' → date=\(currentSectionDate != nil ? "yes" : "nil", privacy: .public)"
+                                )
+                            }
+                            stack.append(.restoreDate(prevDate))
+                            stack.append(.node(sectionRenderer["contents"] as Any, depth: depth + 1))
+                            continue
+                        }
+
+                        if let renderer = dict["tileRenderer"] as? [String: Any] {
+                            // TVHTML5 client (subs, history, home) — Android ItemWrapper.tileRenderer
+                            if var v = parseTileRenderer(renderer) {
+                                if v.publishedAt == nil { v.publishedAt = currentSectionDate }
+                                videos.append(v)
+                                rendererHits["tileRenderer", default: 0] += 1
+                            } else {
+                                rendererMisses["tileRenderer", default: 0] += 1
+                            }
+                        } else if let renderer = dict["videoRenderer"] as? [String: Any] {
+                            if let v = parseVideoRenderer(renderer) {
+                                videos.append(v)
+                                rendererHits["videoRenderer", default: 0] += 1
+                            } else {
+                                rendererMisses["videoRenderer", default: 0] += 1
+                            }
+                        } else if let renderer = dict["gridVideoRenderer"] as? [String: Any] {
+                            if let v = parseVideoRenderer(renderer) {
+                                videos.append(v)
+                                rendererHits["gridVideoRenderer", default: 0] += 1
+                            } else {
+                                rendererMisses["gridVideoRenderer", default: 0] += 1
+                            }
+                        } else if let renderer = dict["reelItemRenderer"] as? [String: Any] {
+                            if let v = parseReelItemRenderer(renderer) {
+                                videos.append(v)
+                                rendererHits["reelItemRenderer", default: 0] += 1
+                            } else {
+                                rendererMisses["reelItemRenderer", default: 0] += 1
+                            }
+                        } else if let renderer = dict["richItemRenderer"] as? [String: Any],
+                            let content = renderer["content"] as? [String: Any]
+                        {
+                            if let videoRenderer = content["videoRenderer"] as? [String: Any] {
+                                if let v = parseVideoRenderer(videoRenderer) {
+                                    videos.append(v)
+                                    rendererHits["richItem/videoRenderer", default: 0] += 1
+                                } else {
+                                    rendererMisses["richItem/videoRenderer", default: 0] += 1
+                                }
+                            } else if let reelRenderer = content["reelItemRenderer"] as? [String: Any] {
+                                if let v = parseReelItemRenderer(reelRenderer) {
+                                    videos.append(v)
+                                    rendererHits["richItem/reelItemRenderer", default: 0] += 1
+                                } else {
+                                    rendererMisses["richItem/reelItemRenderer", default: 0] += 1
+                                }
+                            } else if let lockup = content["lockupViewModel"] as? [String: Any] {
+                                // WEB home v2: richItemRenderer wraps lockupViewModel
+                                if let v = parseLockupViewModel(lockup) {
+                                    videos.append(v)
+                                    rendererHits["richItem/lockupViewModel", default: 0] += 1
+                                } else {
+                                    rendererMisses["richItem/lockupViewModel", default: 0] += 1
+                                }
+                            } else if let contItem = content["continuationItemRenderer"] as? [String: Any],
+                                let endpoint = contItem["continuationEndpoint"] as? [String: Any],
+                                let command = endpoint["continuationCommand"] as? [String: Any],
+                                let token = command["token"] as? String
+                            {
+                                // Continuation token nested inside richItemRenderer
+                                nextPageToken = token
+                            } else {
+                                // Unknown richItemRenderer content type — log keys once, then traverse
+                                let unknownKeys = content.keys.sorted().joined(separator: ",")
+                                tubeLog.notice(
+                                    "parseVideoGroup: unknown richItem content keys: [\(unknownKeys, privacy: .public)]"
+                                )
+                                rendererMisses["richItem/unknown", default: 0] += 1
+                                for value in content.values.reversed() {
+                                    stack.append(.node(value, depth: depth + 1))
                                 }
                             }
-                        }
-                    } else {
-                        walk(r["contents"] as Any, depth: depth + 1)
-                    }
-                    return
-                }
-                if let r = dict["shelfRenderer"] as? [String: Any] {
-                    // Extract shelf-level continuation if present.
-                    if let contToken = (r["continuations"] as? [[String: Any]])?.first
-                        .flatMap({ $0["nextContinuationData"] as? [String: Any] })
-                        .flatMap({ $0["continuation"] as? String })
-                    {
-                        nextPageToken = contToken
-                    }
-                    walk(r["content"] as Any, depth: depth + 1)
-                    return
-                }
-                if let r = dict["horizontalListRenderer"] as? [String: Any] {
-                    // Extract continuation from horizontalListRenderer.continuations if present.
-                    if let contToken = (r["continuations"] as? [[String: Any]])?.first
-                        .flatMap({ $0["nextContinuationData"] as? [String: Any] })
-                        .flatMap({ $0["continuation"] as? String })
-                    {
-                        nextPageToken = contToken
-                    }
-                    walk(r["items"] as Any, depth: depth + 1)
-                    return
-                }
+                        } else if let renderer = dict["compactVideoRenderer"] as? [String: Any] {
+                            if let v = parseVideoRenderer(renderer) {
+                                videos.append(v)
+                                rendererHits["compactVideoRenderer", default: 0] += 1
+                            } else {
+                                rendererMisses["compactVideoRenderer", default: 0] += 1
+                            }
 
-                // TVHTML5 History groups tiles under itemSectionRenderer with a date
-                // header ("Today", "Yesterday", "This week", …). Capture that header
-                // and apply it as a fallback publishedAt for tiles with no explicit date.
-                if let sectionRenderer = dict["itemSectionRenderer"] as? [String: Any] {
-                    let prevDate = currentSectionDate
-                    if let header = sectionRenderer["header"] as? [String: Any] {
-                        let headerTitle = extractSectionTitle(from: header)
-                        currentSectionDate = headerTitle.flatMap { parseSectionDate($0) }
-                        tubeLog.debug(
-                            "parseVideoGroup: section '\(headerTitle ?? "nil", privacy: .public)' → date=\(currentSectionDate != nil ? "yes" : "nil", privacy: .public)"
-                        )
+                            // WEB browse response for VL<playlistId> — playlist video items
+                            // BUG-012 fix: use parsePlaylistVideoRenderer instead of parseVideoRenderer
+                            // so shortBylineText/shortViewCountText fields are read correctly.
+                            if let v = parsePlaylistVideoRenderer(renderer) {
+                                videos.append(v)
+                                rendererHits["playlistVideoRenderer", default: 0] += 1
+                            } else {
+                                rendererMisses["playlistVideoRenderer", default: 0] += 1
+                            }
+                        } else if let renderer = dict["lockupViewModel"] as? [String: Any] {
+                            // WEB home v2 (LockupItem in Android) — lockupViewModel
+                            if let v = parseLockupViewModel(renderer) {
+                                videos.append(v)
+                                rendererHits["lockupViewModel", default: 0] += 1
+                            } else {
+                                rendererMisses["lockupViewModel", default: 0] += 1
+                            }
+                        } else if let renderer = dict["shortsLockupViewModel"] as? [String: Any] {
+                            // WEB search results — YouTube returns Shorts in shortsLockupViewModel
+                            // inside reelShelfRenderer items instead of videoRenderer (2026-05-28).
+                            if let v = parseShortsLockupViewModel(renderer) {
+                                videos.append(v)
+                                rendererHits["shortsLockupViewModel", default: 0] += 1
+                            } else {
+                                rendererMisses["shortsLockupViewModel", default: 0] += 1
+                            }
+                        } else if let contItem = dict["continuationItemRenderer"] as? [String: Any],
+                            let endpoint = contItem["continuationEndpoint"] as? [String: Any],
+                            let command = endpoint["continuationCommand"] as? [String: Any],
+                            let token = command["token"] as? String
+                        {
+                            nextPageToken = token
+                        } else {
+                            for value in dict.values.reversed() {
+                                stack.append(.node(value, depth: depth + 1))
+                            }
+                        }
+                    } else if let arr = obj as? [Any] {
+                        for item in arr.reversed() {
+                            stack.append(.node(item, depth: depth + 1))
+                        }
                     }
-                    walk(sectionRenderer["contents"] as Any, depth: depth + 1)
-                    currentSectionDate = prevDate
-                    return
                 }
-
-                if let renderer = dict["tileRenderer"] as? [String: Any] {
-                    // TVHTML5 client (subs, history, home) — Android ItemWrapper.tileRenderer
-                    if var v = parseTileRenderer(renderer) {
-                        if v.publishedAt == nil { v.publishedAt = currentSectionDate }
-                        videos.append(v)
-                        rendererHits["tileRenderer", default: 0] += 1
-                    } else {
-                        rendererMisses["tileRenderer", default: 0] += 1
-                    }
-                } else if let renderer = dict["videoRenderer"] as? [String: Any] {
-                    if let v = parseVideoRenderer(renderer) {
-                        videos.append(v)
-                        rendererHits["videoRenderer", default: 0] += 1
-                    } else {
-                        rendererMisses["videoRenderer", default: 0] += 1
-                    }
-                } else if let renderer = dict["gridVideoRenderer"] as? [String: Any] {
-                    if let v = parseVideoRenderer(renderer) {
-                        videos.append(v)
-                        rendererHits["gridVideoRenderer", default: 0] += 1
-                    } else {
-                        rendererMisses["gridVideoRenderer", default: 0] += 1
-                    }
-                } else if let renderer = dict["reelItemRenderer"] as? [String: Any] {
-                    if let v = parseReelItemRenderer(renderer) {
-                        videos.append(v)
-                        rendererHits["reelItemRenderer", default: 0] += 1
-                    } else {
-                        rendererMisses["reelItemRenderer", default: 0] += 1
-                    }
-                } else if let renderer = dict["richItemRenderer"] as? [String: Any],
-                    let content = renderer["content"] as? [String: Any]
-                {
-                    if let videoRenderer = content["videoRenderer"] as? [String: Any] {
-                        if let v = parseVideoRenderer(videoRenderer) {
-                            videos.append(v)
-                            rendererHits["richItem/videoRenderer", default: 0] += 1
-                        } else {
-                            rendererMisses["richItem/videoRenderer", default: 0] += 1
-                        }
-                    } else if let reelRenderer = content["reelItemRenderer"] as? [String: Any] {
-                        if let v = parseReelItemRenderer(reelRenderer) {
-                            videos.append(v)
-                            rendererHits["richItem/reelItemRenderer", default: 0] += 1
-                        } else {
-                            rendererMisses["richItem/reelItemRenderer", default: 0] += 1
-                        }
-                    } else if let lockup = content["lockupViewModel"] as? [String: Any] {
-                        // WEB home v2: richItemRenderer wraps lockupViewModel
-                        if let v = parseLockupViewModel(lockup) {
-                            videos.append(v)
-                            rendererHits["richItem/lockupViewModel", default: 0] += 1
-                        } else {
-                            rendererMisses["richItem/lockupViewModel", default: 0] += 1
-                        }
-                    } else if let contItem = content["continuationItemRenderer"] as? [String: Any],
-                        let endpoint = contItem["continuationEndpoint"] as? [String: Any],
-                        let command = endpoint["continuationCommand"] as? [String: Any],
-                        let token = command["token"] as? String
-                    {
-                        // Continuation token nested inside richItemRenderer
-                        nextPageToken = token
-                    } else {
-                        // Unknown richItemRenderer content type — log keys once, then recurse
-                        let unknownKeys = content.keys.sorted().joined(separator: ",")
-                        tubeLog.notice(
-                            "parseVideoGroup: unknown richItem content keys: [\(unknownKeys, privacy: .public)]")
-                        rendererMisses["richItem/unknown", default: 0] += 1
-                        for value in content.values { walk(value, depth: depth + 1) }
-                    }
-                } else if let renderer = dict["compactVideoRenderer"] as? [String: Any] {
-                    if let v = parseVideoRenderer(renderer) {
-                        videos.append(v)
-                        rendererHits["compactVideoRenderer", default: 0] += 1
-                    } else {
-                        rendererMisses["compactVideoRenderer", default: 0] += 1
-                    }
-                } else if let renderer = dict["playlistVideoRenderer"] as? [String: Any] {
-                    // WEB browse response for VL<playlistId> — playlist video items
-                    // BUG-012 fix: use parsePlaylistVideoRenderer instead of parseVideoRenderer
-                    // so shortBylineText/shortViewCountText fields are read correctly.
-                    if let v = parsePlaylistVideoRenderer(renderer) {
-                        videos.append(v)
-                        rendererHits["playlistVideoRenderer", default: 0] += 1
-                    } else {
-                        rendererMisses["playlistVideoRenderer", default: 0] += 1
-                    }
-                } else if let renderer = dict["lockupViewModel"] as? [String: Any] {
-                    // WEB home v2 (LockupItem in Android) — lockupViewModel
-                    if let v = parseLockupViewModel(renderer) {
-                        videos.append(v)
-                        rendererHits["lockupViewModel", default: 0] += 1
-                    } else {
-                        rendererMisses["lockupViewModel", default: 0] += 1
-                    }
-                } else if let renderer = dict["shortsLockupViewModel"] as? [String: Any] {
-                    // WEB search results — YouTube returns Shorts in shortsLockupViewModel
-                    // inside reelShelfRenderer items instead of videoRenderer (2026-05-28).
-                    if let v = parseShortsLockupViewModel(renderer) {
-                        videos.append(v)
-                        rendererHits["shortsLockupViewModel", default: 0] += 1
-                    } else {
-                        rendererMisses["shortsLockupViewModel", default: 0] += 1
-                    }
-                } else if let contItem = dict["continuationItemRenderer"] as? [String: Any],
-                    let endpoint = contItem["continuationEndpoint"] as? [String: Any],
-                    let command = endpoint["continuationCommand"] as? [String: Any],
-                    let token = command["token"] as? String
-                {
-                    nextPageToken = token
-                } else {
-                    for value in dict.values { walk(value, depth: depth + 1) }
-                }
-            } else if let arr = obj as? [Any] {
-                for item in arr { walk(item, depth: depth + 1) }
             }
         }
 
@@ -987,16 +1027,19 @@ extension InnerTubeAPI {
     }
 
     // MARK: – WEB videoRenderer parser
+    private func extractFirstText(in dict: [String: Any], keys: [String]) -> String? {
+        for key in keys {
+            if let sub = dict[key] as? [String: Any], let text = extractText(sub) {
+                return text
+            }
+        }
+        return nil
+    }
+
     func parseVideoRenderer(_ r: [String: Any]) -> Video? {
         guard let videoId = r["videoId"] as? String else { return nil }
-        let title =
-            (r["title"] as? [String: Any]).flatMap { extractText($0) }
-            ?? (r["headline"] as? [String: Any]).flatMap { extractText($0) }
-            ?? ""
-        let channelTitle =
-            (r["ownerText"] as? [String: Any]).flatMap { extractText($0) }
-            ?? (r["shortBylineText"] as? [String: Any]).flatMap { extractText($0) }
-            ?? ""
+        let title = extractFirstText(in: r, keys: ["title", "headline"]) ?? ""
+        let channelTitle = extractFirstText(in: r, keys: ["ownerText", "shortBylineText"]) ?? ""
 
         // channelId: ownerText (videoRenderer) or shortBylineText (gridVideoRenderer)
         let channelId: String? = {
@@ -1013,17 +1056,23 @@ extension InnerTubeAPI {
         let thumbURL = thumbnails?.last.flatMap { $0["url"] as? String }.flatMap { URL(string: $0) }
 
         // duration: lengthText (videoRenderer) or thumbnailOverlays[N].thumbnailOverlayTimeStatusRenderer.text (gridVideoRenderer)
-        let lengthText: String? =
-            (r["lengthText"] as? [String: Any]).flatMap { extractText($0) }
-            ?? (r["thumbnailOverlays"] as? [[String: Any]])?
-            .compactMap { ($0["thumbnailOverlayTimeStatusRenderer"] as? [String: Any])?["text"] as? [String: Any] }
-            .first.flatMap { extractText($0) }
+        var lengthText: String? =
+            if let d = r["lengthText"] as? [String: Any] { extractText(d) } else { nil }
+        if lengthText == nil, let overlays = r["thumbnailOverlays"] as? [[String: Any]] {
+            for overlay in overlays {
+                if let textDict =
+                    (overlay["thumbnailOverlayTimeStatusRenderer"] as? [String: Any])?["text"] as? [String: Any],
+                    let text = extractText(textDict)
+                {
+                    lengthText = text
+                    break
+                }
+            }
+        }
         let duration = lengthText.flatMap { parseDuration($0) }
 
-        let viewCountText =
-            (r["viewCountText"] as? [String: Any]).flatMap { extractText($0) }
-            // BUG-014 fix: fall back to shortViewCountText when viewCountText is absent (some locales/auth configs).
-            ?? (r["shortViewCountText"] as? [String: Any]).flatMap { extractText($0) }
+        // BUG-014 fix: fall back to shortViewCountText when viewCountText is absent (some locales/auth configs).
+        let viewCountText = extractFirstText(in: r, keys: ["viewCountText", "shortViewCountText"])
         let viewCount =
             viewCountText.flatMap { extractNumber($0) }
             // Further fallback: direct integer field (rare, but present in some compact API responses).
@@ -1170,10 +1219,7 @@ extension InnerTubeAPI {
         let title = (r["title"] as? [String: Any]).flatMap { extractText($0) } ?? ""
 
         // channelTitle: shortBylineText preferred; ownerText as fallback
-        let channelTitle =
-            (r["shortBylineText"] as? [String: Any]).flatMap { extractText($0) }
-            ?? (r["ownerText"] as? [String: Any]).flatMap { extractText($0) }
-            ?? ""
+        let channelTitle = extractFirstText(in: r, keys: ["shortBylineText", "ownerText"]) ?? ""
 
         // channelId: from shortBylineText or ownerText runs[0].navigationEndpoint.browseEndpoint.browseId
         let channelId: String? = {
@@ -1193,9 +1239,7 @@ extension InnerTubeAPI {
         let duration = lengthText.flatMap { parseDuration($0) }
 
         // viewCount: shortViewCountText preferred; viewCountText as fallback; direct int last
-        let viewCountText =
-            (r["shortViewCountText"] as? [String: Any]).flatMap { extractText($0) }
-            ?? (r["viewCountText"] as? [String: Any]).flatMap { extractText($0) }
+        let viewCountText = extractFirstText(in: r, keys: ["shortViewCountText", "viewCountText"])
         let viewCount = viewCountText.flatMap { extractNumber($0) } ?? r["viewCount"] as? Int
 
         let watchProgress: Double? = (r["thumbnailOverlays"] as? [[String: Any]])?

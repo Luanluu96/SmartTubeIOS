@@ -639,11 +639,17 @@ extension InnerTubeAPI {
         let streamingData = json["streamingData"] as? [String: Any]
         let playabilityDict = json["playabilityStatus"] as? [String: Any]
         let playabilityStatus = playabilityDict?["status"] as? String ?? "unknown"
-        let playabilityReason =
-            playabilityDict?["reason"] as? String
-            ?? (playabilityDict?["errorScreen"] as? [String: Any])
-            .flatMap { ($0["playerErrorMessageRenderer"] as? [String: Any])?["subreason"] as? [String: Any] }
-            .flatMap { extractText($0) }
+        let playabilityReason: String?
+        if let reason = playabilityDict?["reason"] as? String {
+            playabilityReason = reason
+        } else if let errorScreen = playabilityDict?["errorScreen"] as? [String: Any],
+            let renderer = errorScreen["playerErrorMessageRenderer"] as? [String: Any],
+            let subreason = renderer["subreason"] as? [String: Any]
+        {
+            playabilityReason = extractText(subreason)
+        } else {
+            playabilityReason = nil
+        }
         tubeLog.notice(
             "parsePlayerInfo id=\(videoId, privacy: .public) playability=\(playabilityStatus, privacy: .public) reason=\(playabilityReason ?? "nil", privacy: .public) hasStreamingData=\(streamingData != nil, privacy: .public)"
         )

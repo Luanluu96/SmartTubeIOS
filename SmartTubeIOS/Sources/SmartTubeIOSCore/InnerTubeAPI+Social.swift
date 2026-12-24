@@ -188,8 +188,12 @@ extension InnerTubeAPI {
             }
             let tvData = try await postTV(endpoint: "next", body: tvBody)
             let webData = try await post(endpoint: "next", body: webBody)
-            let playlistVideos =
-                playlistId.flatMap { parsePlaylistPanelVideos(from: webData, playlistId: $0) } ?? []
+            let playlistVideos: [Video] =
+                if let playlistId {
+                    parsePlaylistPanelVideos(from: webData, playlistId: playlistId) ?? []
+                } else {
+                    []
+                }
             let videos = playlistVideos.isEmpty ? parseRelatedVideos(from: webData) : playlistVideos
             let status = parseLikeStatus(from: tvData)
             let chapters = parseChapters(from: webData)
@@ -199,8 +203,12 @@ extension InnerTubeAPI {
             return NextInfo(relatedVideos: videos, likeStatus: status, chapters: chapters)
         } else {
             let data = try await post(endpoint: "next", body: tvBody)
-            let playlistVideos =
-                playlistId.flatMap { parsePlaylistPanelVideos(from: data, playlistId: $0) } ?? []
+            let playlistVideos: [Video] =
+                if let playlistId {
+                    parsePlaylistPanelVideos(from: data, playlistId: playlistId) ?? []
+                } else {
+                    []
+                }
             let videos = playlistVideos.isEmpty ? parseRelatedVideos(from: data) : playlistVideos
             let chapters = parseChapters(from: data)
             tubeLog.notice(

@@ -640,6 +640,42 @@ public struct HomeView: View {
         }
     }
 
+    private struct FeedFilter {
+        let applyHideShorts: Bool
+        let hideMostRelevantSection: Bool
+        let hideLiveShorts: Bool
+        let hideVideoPremieres: Bool
+        let applyHideWatched: Bool
+        let hideWatchedThreshold: Double
+        let channelFilter: String?
+
+        func includes(_ video: Video) -> Bool {
+            if applyHideShorts && video.isShort { return false }
+            if hideMostRelevantSection && video.isMostRelevant { return false }
+            if hideLiveShorts && video.isLive && video.isShort { return false }
+            if hideVideoPremieres && video.isUpcoming { return false }
+            if applyHideWatched && video.isWatched(threshold: hideWatchedThreshold) { return false }
+            if let channelFilter, video.channelId != channelFilter { return false }
+            return true
+        }
+    }
+
+    private func filteredRowGroups(from groups: [VideoGroup], using filter: FeedFilter) -> [VideoGroup] {
+        groups.compactMap { group in
+            guard group.layout == .row else { return nil }
+            var copy = group
+            copy.videos = group.videos.filter { filter.includes($0) }
+            return copy
+        }
+    }
+
+    private func filteredGridVideos(from groups: [VideoGroup], using filter: FeedFilter, isShorts: Bool) -> [Video] {
+        groups
+            .filter { $0.layout != .row }
+            .flatMap(\.videos)
+            .filter { filter.includes($0) && (isShorts || !$0.isShort) }
+    }
+
     private var feedContent: some View {
         let hideShorts = store.settings.hideShorts
         let hideMostRelevantSection = selectedSection.type == .subscriptions && store.settings.hideMostRelevantSection
@@ -672,33 +708,23 @@ public struct HomeView: View {
             }
         }
 
-        let rowGroups: [VideoGroup] = sectionVM.videoGroups.filter { $0.layout == .row }.map { g in
-            var copy = g
-            var videos = g.videos
-            if applyHideShorts { videos = videos.filter { !$0.isShort } }
-            if hideMostRelevantSection { videos = videos.filter { !$0.isMostRelevant } }
-            if hideLiveShorts { videos = videos.filter { !($0.isLive && $0.isShort) } }
-            if hideVideoPremieres { videos = videos.filter { !$0.isUpcoming } }
-            if applyHideWatched { videos = videos.filter { !$0.isWatched(threshold: hideWatchedThreshold) } }
-            if let channelFilter { videos = videos.filter { $0.channelId == channelFilter } }
-            copy.videos = videos
-            return copy
-        }
+        let filter = FeedFilter(
+            applyHideShorts: applyHideShorts,
+            hideMostRelevantSection: hideMostRelevantSection,
+            hideLiveShorts: hideLiveShorts,
+            hideVideoPremieres: hideVideoPremieres,
+            applyHideWatched: applyHideWatched,
+            hideWatchedThreshold: hideWatchedThreshold,
+            channelFilter: channelFilter
+        )
+        let rowGroups = filteredRowGroups(from: sectionVM.videoGroups, using: filter)
         // For non-Shorts chips, exclude shorts from the grid — they appear in the
         // pinned row above. For the Shorts chip itself, keep all videos.
         // VStack (not LazyVStack) is required here. LazyVGrid inside LazyVStack
         // collapses to zero height — grid items become invisible and non-tappable
         // because LazyVStack never provides a measured height to LazyVGrid.
         // Row groups are few (typically ≤15 carousels) so eager rendering is fine.
-        let gridVideos = sectionVM.videoGroups.filter { $0.layout != .row }
-            .flatMap(\.videos)
-            .filter { !applyHideShorts || !$0.isShort }
-            .filter { !hideMostRelevantSection || !$0.isMostRelevant }
-            .filter { !hideLiveShorts || !($0.isLive && $0.isShort) }
-            .filter { !hideVideoPremieres || !$0.isUpcoming }
-            .filter { !applyHideWatched || !$0.isWatched(threshold: hideWatchedThreshold) }
-            .filter { channelFilter == nil || $0.channelId == channelFilter }
-            .filter { isShorts || !$0.isShort }
+        let gridVideos = filteredGridVideos(from: sectionVM.videoGroups, using: filter, isShorts: isShorts)
 
         // #62: distinct (channelId, channelTitle) pairs across the currently loaded
         // Subscriptions videos, for the channel-filter menu. Derived client-side from

@@ -29,10 +29,12 @@ PLATFORM="${EFFECTIVE_PLATFORM_NAME:-}"
 case "$PLATFORM" in
     -iphoneos)
         ACTIVE_SLICE="iphoneos"
+        SUPPORTED_PLATFORM="iPhoneOS"
         rm -rf "$DYNLOAD_ROOT/iphonesimulator"
         ;;
     -iphonesimulator)
         ACTIVE_SLICE="iphonesimulator"
+        SUPPORTED_PLATFORM="iPhoneSimulator"
         rm -rf "$DYNLOAD_ROOT/iphoneos"
         ;;
     *)
@@ -48,10 +50,6 @@ if [ ! -d "$SLICE_DIR" ]; then
 fi
 
 INFO_TEMPLATE="${SRCROOT}/../SmartTubeIOS/Frameworks/Python.xcframework/build/iOS-dylib-Info-template.plist"
-if [ ! -f "$INFO_TEMPLATE" ]; then
-    echo "error: Missing Python dylib Info.plist template at $INFO_TEMPLATE" >&2
-    exit 1
-fi
 
 shopt -s nullglob
 SO_FILES=("$SLICE_DIR"/*.so)
@@ -67,9 +65,43 @@ for FULL_EXT in "${SO_FILES[@]}"; do
     FRAMEWORK_DIR="$APP_DIR/$FRAMEWORK_FOLDER"
 
     mkdir -p "$FRAMEWORK_DIR"
-    cp "$INFO_TEMPLATE" "$FRAMEWORK_DIR/Info.plist"
-    /usr/bin/plutil -replace CFBundleExecutable -string "$MODULE_NAME" "$FRAMEWORK_DIR/Info.plist"
-    /usr/bin/plutil -replace CFBundleIdentifier -string "$FRAMEWORK_BUNDLE_ID" "$FRAMEWORK_DIR/Info.plist"
+    if [ -f "$INFO_TEMPLATE" ]; then
+        cp "$INFO_TEMPLATE" "$FRAMEWORK_DIR/Info.plist"
+        /usr/bin/plutil -replace CFBundleExecutable -string "$MODULE_NAME" "$FRAMEWORK_DIR/Info.plist"
+        /usr/bin/plutil -replace CFBundleIdentifier -string "$FRAMEWORK_BUNDLE_ID" "$FRAMEWORK_DIR/Info.plist"
+        /usr/bin/plutil -replace CFBundleName -string "$MODULE_NAME" "$FRAMEWORK_DIR/Info.plist"
+    else
+        cat > "$FRAMEWORK_DIR/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>${MODULE_NAME}</string>
+	<key>CFBundleIdentifier</key>
+	<string>${FRAMEWORK_BUNDLE_ID}</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>${MODULE_NAME}</string>
+	<key>CFBundlePackageType</key>
+	<string>FMWK</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleSupportedPlatforms</key>
+	<array>
+		<string>${SUPPORTED_PLATFORM}</string>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>MinimumOSVersion</key>
+	<string>13.0</string>
+</dict>
+</plist>
+EOF
+    fi
 
     mv "$FULL_EXT" "$FRAMEWORK_DIR/$MODULE_NAME"
 

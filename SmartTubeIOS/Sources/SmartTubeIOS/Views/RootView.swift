@@ -22,6 +22,9 @@ public struct RootView: View {
     @State private var cardDownloadAlertItem: DownloadAlertItem?
     @State private var isLandscapeLayout = false
     @State private var trailingSafeAreaInset: CGFloat = 0
+    @State private var showSplash = !ProcessInfo.processInfo.arguments.contains {
+        $0.hasPrefix("--uitesting")
+    }
 
     public init() {}
 
@@ -34,76 +37,86 @@ public struct RootView: View {
         #if ENABLE_DOWNLOADS
         let _ = cardDownloadService.state
         #endif
-        Group {
-            #if os(tvOS)
-            MainTVTabView()
-            #elseif os(macOS)
-            MainSidebarView()
-            #else
-            MainTabView()
+        ZStack {
+            Group {
+                #if os(tvOS)
+                MainTVTabView()
+                #elseif os(macOS)
+                MainSidebarView()
+                #else
+                MainTabView()
+                #endif
+            }
+            .environment(\.isLandscapeLayout, isLandscapeLayout)
+            .environment(\.trailingSafeAreaInset, trailingSafeAreaInset)
+            .onGeometryChange(for: Bool.self) {
+                $0.size.width > $0.size.height
+            } action: {
+                isLandscapeLayout = $0
+            }
+            .onGeometryChange(for: CGFloat.self) {
+                $0.safeAreaInsets.trailing
+            } action: {
+                trailingSafeAreaInset = $0
+            }
+            .tint(store.settings.accentColor.color)
+            .preferredColorScheme(store.settings.themeName.colorScheme)
+            #if !os(tvOS) && ENABLE_DOWNLOADS
+            .onChange(of: cardDownloadService.state) { _, newState in
+                switch newState {
+                case .done:
+                    cardDownloadAlertItem = DownloadAlertItem(
+                        title: String(localized: "Saved to Gallery", bundle: .module),
+                        message: String(localized: "Video has been saved to your Photos library.", bundle: .module)
+                    )
+                    cardDownloadService.reset()
+                case .failed(let reason):
+                    cardDownloadAlertItem = DownloadAlertItem(
+                        title: String(localized: "Download Failed", bundle: .module),
+                        message: reason
+                    )
+                    cardDownloadService.reset()
+                default:
+                    break
+                }
+            }
+            .alert(
+                cardDownloadAlertItem?.title ?? "",
+                isPresented: Binding(
+                    get: { cardDownloadAlertItem != nil },
+                    set: { if !$0 { cardDownloadAlertItem = nil } }
+                ),
+                presenting: cardDownloadAlertItem
+            ) { _ in
+                Button("OK") { cardDownloadAlertItem = nil }
+            } message: { item in
+                Text(item.message)
+            }
             #endif
-        }
-        .environment(\.isLandscapeLayout, isLandscapeLayout)
-        .environment(\.trailingSafeAreaInset, trailingSafeAreaInset)
-        .onGeometryChange(for: Bool.self) {
-            $0.size.width > $0.size.height
-        } action: {
-            isLandscapeLayout = $0
-        }
-        .onGeometryChange(for: CGFloat.self) {
-            $0.safeAreaInsets.trailing
-        } action: {
-            trailingSafeAreaInset = $0
-        }
-        .tint(store.settings.accentColor.color)
-        .preferredColorScheme(store.settings.themeName.colorScheme)
-        #if !os(tvOS) && ENABLE_DOWNLOADS
-        .onChange(of: cardDownloadService.state) { _, newState in
-            switch newState {
-            case .done:
-                cardDownloadAlertItem = DownloadAlertItem(
-                    title: String(localized: "Saved to Gallery", bundle: .module),
-                    message: String(localized: "Video has been saved to your Photos library.", bundle: .module)
-                )
-                cardDownloadService.reset()
-            case .failed(let reason):
-                cardDownloadAlertItem = DownloadAlertItem(
-                    title: String(localized: "Download Failed", bundle: .module),
-                    message: reason
-                )
-                cardDownloadService.reset()
-            default:
-                break
+            .sheet(isPresented: .constant(!auth.isSignedIn && requiresAuth)) {
+                // Sign-in prompt is shown as a dismissible sheet so users
+                // can still browse without being signed in.
+                SignInView()
+            }
+            #if os(iOS)
+            // Deep link is handled by MainTabView.onChange(of: browseVM.deepLinkedVideo)
+            // which calls playerRouter.open(video:api:). No landscapePlayerCover needed here.
+            #elseif !os(macOS) && !os(tvOS)
+            .fullScreenCover(item: $browseVM.deepLinkedVideo) { video in
+                PlayerView(video: video, api: api)
+                    .environment(store)
+                    .environment(auth)
+            }
+            #endif
+
+            if showSplash {
+                SplashView {
+                    showSplash = false
+                }
+                .transition(.opacity)
+                .zIndex(1)
             }
         }
-        .alert(
-            cardDownloadAlertItem?.title ?? "",
-            isPresented: Binding(
-                get: { cardDownloadAlertItem != nil },
-                set: { if !$0 { cardDownloadAlertItem = nil } }
-            ),
-            presenting: cardDownloadAlertItem
-        ) { _ in
-            Button("OK") { cardDownloadAlertItem = nil }
-        } message: { item in
-            Text(item.message)
-        }
-        #endif
-        .sheet(isPresented: .constant(!auth.isSignedIn && requiresAuth)) {
-            // Sign-in prompt is shown as a dismissible sheet so users
-            // can still browse without being signed in.
-            SignInView()
-        }
-        #if os(iOS)
-        // Deep link is handled by MainTabView.onChange(of: browseVM.deepLinkedVideo)
-        // which calls playerRouter.open(video:api:). No landscapePlayerCover needed here.
-        #elseif !os(macOS) && !os(tvOS)
-        .fullScreenCover(item: $browseVM.deepLinkedVideo) { video in
-            PlayerView(video: video, api: api)
-                .environment(store)
-                .environment(auth)
-        }
-        #endif
     }
 
     private var requiresAuth: Bool { false }  // guest browsing is allowed

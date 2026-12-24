@@ -165,18 +165,21 @@ extension InnerTubeAPI {
         let header =
             headerDict?["c4TabbedHeaderRenderer"] as? [String: Any]
             ?? headerDict?["pageHeaderRenderer"] as? [String: Any]
-        let title =
-            header.flatMap { $0["title"] as? String }
-            ?? (header?["pageTitle"] as? String)
-            ?? {
-                // pageHeaderRenderer uses content.pageHeaderViewModel.title.content
-                if let content = (header?["content"] as? [String: Any])?["pageHeaderViewModel"] as? [String: Any] {
-                    return (content["title"] as? [String: Any]).flatMap { extractText($0) }
-                        ?? content["title"] as? String
-                }
-                return nil
-            }()
-            ?? ""
+        let title: String
+        if let t = header?["title"] as? String {
+            title = t
+        } else if let t = header?["pageTitle"] as? String {
+            title = t
+        } else if let content = (header?["content"] as? [String: Any])?["pageHeaderViewModel"] as? [String: Any] {
+            // pageHeaderRenderer uses content.pageHeaderViewModel.title.content
+            if let titleDict = content["title"] as? [String: Any], let t = extractText(titleDict) {
+                title = t
+            } else {
+                title = content["title"] as? String ?? ""
+            }
+        } else {
+            title = ""
+        }
         tubeLog.notice(
             "parseChannel header=\(header != nil ? "found" : "nil", privacy: .public) title='\(title, privacy: .public)'"
         )
