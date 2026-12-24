@@ -769,6 +769,19 @@ public struct TOSPlayerView: View {
 
                 Spacer()
 
+                Button {
+                    showMoreSheet = true
+                } label: {
+                    Image(systemName: AppSymbol.settings)
+                        .font(.title2)
+                        .foregroundStyle(.white)
+                        .padding(9)
+                        .background(.black.opacity(0.4))
+                        .clipShape(Circle())
+                }
+                .accessibilityIdentifier("tosPlayer.settingsButton")
+                .accessibilityLabel("Settings")
+
                 if store.settings.pipEnabled, AVPictureInPictureController.isPictureInPictureSupported() {
                     Button {
                         switchToAVPlayerForPiP(vm: vm)
