@@ -103,11 +103,17 @@ public struct TOSPlayerView: View {
     #endif
 
     #if os(iOS)
-    /// Controls (back button, speed, more) are hidden on initial load and auto-hide
+    /// Controls (speed, more, transport) are hidden on initial load and auto-hide
     /// after `controlsHideDelay` seconds when shown. Video-surface taps toggle
     /// them together with the embedded player controls without changing playback.
+    /// `backButtonVisible` is tracked separately so the back button is only
+    /// revealed on initial appear and video-layer taps (plus auto-hide), unaffected
+    /// by loading/waiting overlays or other control interactions.
     @State private var controlsVisible = false
     @State private var controlsHideTask: Task<Void, Never>? = nil
+    @State private var backButtonVisible = false
+    @State private var backButtonHideTask: Task<Void, Never>? = nil
+    @State private var hasHiddenInitialBackButton = false
     @State private var showSuggestionsPanel = true
     private let controlsHideDelay: Double = 4
 
@@ -159,6 +165,27 @@ public struct TOSPlayerView: View {
     private func hideControls() {
         controlsHideTask?.cancel()
         withAnimation(.easeInOut(duration: 0.2)) { controlsVisible = false }
+    }
+
+    private func showBackButton() {
+        backButtonHideTask?.cancel()
+        withAnimation(.easeInOut(duration: 0.2)) { backButtonVisible = true }
+        backButtonHideTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(controlsHideDelay))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.3)) { backButtonVisible = false }
+        }
+    }
+
+    private func hideBackButton() {
+        backButtonHideTask?.cancel()
+        withAnimation(.easeInOut(duration: 0.2)) { backButtonVisible = false }
+    }
+
+    private func hideInitialBackButtonIfReadyAndPlaying(vm: TOSPlayerViewModel) {
+        guard !hasHiddenInitialBackButton, vm.isReady, vm.playerState == .playing else { return }
+        hasHiddenInitialBackButton = true
+        hideBackButton()
     }
 
     private func toggleControls() {
@@ -318,11 +345,18 @@ public struct TOSPlayerView: View {
                 // cancellation. startIfNeeded() (without "WhenWindowReady") is a
                 // no-op fallback kept for safety in case the callback is missed.
                 #if os(iOS)
-                // Show controls briefly on first appear so the back button is tappable
-                // without the user having to tap the player area first. The 4s auto-hide
-                // in showControls() then fades them out. Subsequent reveals happen via
-                // the embedded player's surface-tap message or on videoId change.
+                // Always show the back button until the video is both ready and playing;
+                // once ready + playing, it hides. When expanding an already-playing
+                // player, show it briefly with auto-hide.
                 showControls()
+                if vm.isReady && vm.playerState == .playing {
+                    hasHiddenInitialBackButton = true
+                    showBackButton()
+                } else {
+                    hasHiddenInitialBackButton = false
+                    backButtonHideTask?.cancel()
+                    backButtonVisible = true
+                }
                 UIDevice.current.beginGeneratingDeviceOrientationNotifications()
                 let physicallyLandscape = UIDevice.current.orientation.isLandscape
                 OrientationManager.shared.playerIsActive =
@@ -347,6 +381,7 @@ public struct TOSPlayerView: View {
             .onDisappear {
                 #if os(iOS)
                 controlsHideTask?.cancel()
+                backButtonHideTask?.cancel()
                 resetSeekPanel()
                 UIDevice.current.endGeneratingDeviceOrientationNotifications()
                 OrientationManager.shared.playerIsActive = false
@@ -417,11 +452,19 @@ public struct TOSPlayerView: View {
             handleVideoChange()
         }
         #if os(iOS)
+        .onChange(of: vm.isReady) { _, _ in
+            hideInitialBackButtonIfReadyAndPlaying(vm: vm)
+        }
+        .onChange(of: vm.playerState) { _, _ in
+            hideInitialBackButtonIfReadyAndPlaying(vm: vm)
+        }
         .onChange(of: vm.surfaceTapRevision) { _, _ in
             if vm.surfaceTapControlsVisible {
                 showControls()
+                showBackButton()
             } else {
                 hideControls()
+                hideBackButton()
             }
         }
         .onChange(of: vm.openSettingsSheetRevision) { _, _ in
@@ -653,8 +696,8 @@ public struct TOSPlayerView: View {
             seekPanelsOverlay(width: playerWidth, vm: vm)
 
             backButton(vm: vm)
-                .opacity(controlsVisible ? 1 : 0)
-                .allowsHitTesting(controlsVisible)
+                .opacity(backButtonVisible ? 1 : 0)
+                .allowsHitTesting(backButtonVisible)
 
             if !isPortrait && !showSuggestionsPanel {
                 VStack {

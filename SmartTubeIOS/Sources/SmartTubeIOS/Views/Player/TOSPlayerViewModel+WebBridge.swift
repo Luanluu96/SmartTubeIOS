@@ -44,11 +44,46 @@ extension TOSPlayerViewModel {
             toggleFullscreenRevision += 1
 
         case "ping":
-            tosLog.notice("[ytCallback] JS<->Swift bridge ping received")
+            let isTop = (json["isTop"] as? Bool).map(String.init) ?? "?"
+            let href = (json["href"] as? String) ?? "nil"
+            tosLog.notice(
+                "[ytCallback] JS<->Swift bridge ping received — isMainFrame=\(frameInfo.isMainFrame, privacy: .public) isTop=\(isTop, privacy: .public) frameURL=\(frameInfo.request.url?.absoluteString ?? "nil", privacy: .public) href=\(href, privacy: .public)"
+            )
             CFNotificationCenterPostNotification(
                 CFNotificationCenterGetDarwinNotifyCenter(),
                 CFNotificationName("com.void.smarttube.tosplayer.bridge" as CFString),
                 nil, nil, true
+            )
+
+        case "iframeEvent":
+            let event = (json["event"] as? String) ?? "unknown"
+            let src = (json["src"] as? String) ?? "nil"
+            tosLog.notice("[iframe] element event=\(event, privacy: .public) src=\(src, privacy: .public)")
+
+        case "jsError":
+            let isTop = (json["isTop"] as? Bool).map(String.init) ?? "?"
+            let msg = (json["message"] as? String) ?? "unknown"
+            let src = (json["source"] as? String) ?? ""
+            let line = (json["line"] as? Int) ?? 0
+            tosLog.error(
+                "[jsError] isTop=\(isTop, privacy: .public) isMainFrame=\(frameInfo.isMainFrame, privacy: .public) msg=\(msg, privacy: .public) src=\(src, privacy: .public):\(line)"
+            )
+
+        case "noVideo":
+            let polls = (json["polls"] as? Int) ?? 0
+            let readyState = (json["readyState"] as? String) ?? "?"
+            let hasMoviePlayer = (json["hasMoviePlayer"] as? Bool) ?? false
+            let title = (json["title"] as? String) ?? ""
+            let bodyLen = (json["bodyLen"] as? Int) ?? 0
+            tosLog.error(
+                "[iframe] ❌ no <video> after \(polls) polls — readyState=\(readyState, privacy: .public) hasMoviePlayer=\(hasMoviePlayer, privacy: .public) title=\(title, privacy: .public) bodyLen=\(bodyLen) url=\(frameInfo.request.url?.absoluteString ?? "nil", privacy: .public)"
+            )
+
+        case "mediaError":
+            let code = (json["code"] as? Int) ?? 0
+            let msg = (json["message"] as? String) ?? ""
+            tosLog.error(
+                "[iframe] ❌ <video>.error code=\(code) msg=\(msg, privacy: .public)"
             )
 
         case "ready":
@@ -74,6 +109,8 @@ extension TOSPlayerViewModel {
                     "[frame] captured embed iframe frameInfo — isMainFrame=\(frameInfo.isMainFrame, privacy: .public) url=\(frameInfo.request.url?.absoluteString ?? "nil", privacy: .public)"
                 )
             }
+            iframeWatchdogTask?.cancel()
+            iframeWatchdogTask = nil
             isReady = true
             let readyDuration = (json["duration"] as? Double) ?? 0
             if readyDuration > 0 { setDurationIfNewlyKnown(readyDuration) }

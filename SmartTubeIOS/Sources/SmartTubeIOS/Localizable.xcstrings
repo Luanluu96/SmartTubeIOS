@@ -405,6 +405,16 @@
         }
       }
     },
+    "%@ • %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ • %2$@"
+          }
+        }
+      }
+    },
     "%@%llds" : {
       "localizations" : {
         "en" : {
@@ -4735,6 +4745,9 @@
         }
       }
     },
+    "Close list" : {
+
+    },
     "Code expired" : {
       "comment" : "Sign-in countdown label when device code has expired",
       "extractionState" : "manual",
@@ -5028,6 +5041,9 @@
           }
         }
       }
+    },
+    "Common Favorites" : {
+
     },
     "Compact" : {
 
@@ -5523,6 +5539,15 @@
     "Could Not Update Playlist" : {
 
     },
+    "Create" : {
+
+    },
+    "Create & Save" : {
+
+    },
+    "Create Favorite Mix" : {
+
+    },
     "Current Queue" : {
       "localizations" : {
         "ar" : {
@@ -5904,6 +5929,9 @@
           }
         }
       }
+    },
+    "Delete Mix" : {
+
     },
     "Description" : {
       "comment" : "Player more-menu label and description sheet header",
@@ -6765,6 +6793,9 @@
         }
       }
     },
+    "Download" : {
+
+    },
     "Download a video from the player to watch it offline." : {
       "localizations" : {
         "ar" : {
@@ -7050,6 +7081,9 @@
           }
         }
       }
+    },
+    "Downloading" : {
+
     },
     "Downloading…" : {
       "comment" : "Player download button label while a download is in progress",
@@ -7907,6 +7941,9 @@
         }
       }
     },
+    "Enter a name for your favorite mix playlist." : {
+
+    },
     "Error" : {
       "comment" : "Generic error alert title",
       "extractionState" : "manual",
@@ -8384,6 +8421,9 @@
           }
         }
       }
+    },
+    "Favorite Mix Playlists" : {
+
     },
     "Feed Details" : {
       "localizations" : {
@@ -11636,6 +11676,12 @@
         }
       }
     },
+    "Live Channels" : {
+
+    },
+    "Loading available MP3 & MP4 qualities…" : {
+
+    },
     "Loading channel…" : {
       "comment" : "Channel view loading progress indicator",
       "extractionState" : "manual",
@@ -12117,6 +12163,9 @@
         }
       }
     },
+    "Merging" : {
+
+    },
     "Min. Segment Length" : {
       "comment" : "SponsorBlock settings picker for minimum segment duration to skip",
       "extractionState" : "manual",
@@ -12217,6 +12266,15 @@
 
     },
     "Missing playlist entry information for \"%@\"." : {
+
+    },
+    "Mix name" : {
+
+    },
+    "Mix playlist not found" : {
+
+    },
+    "Mixes & Playlists" : {
 
     },
     "More" : {
@@ -12412,6 +12470,15 @@
         }
       }
     },
+    "MP3 (Audio)" : {
+
+    },
+    "MP3 Audio • %@" : {
+
+    },
+    "MP4 (Video)" : {
+
+    },
     "Music (Off-Topic)" : {
       "comment" : "SponsorBlock category display name",
       "extractionState" : "manual",
@@ -12507,6 +12574,15 @@
           }
         }
       }
+    },
+    "New Favorite Mix" : {
+
+    },
+    "New Mix" : {
+
+    },
+    "New mix playlist name" : {
+
     },
     "No Channels" : {
 
@@ -12803,6 +12879,9 @@
         }
       }
     },
+    "No Downloads" : {
+
+    },
     "No Excluded Channels" : {
       "comment" : "SponsorBlock excluded-channels list empty state title",
       "extractionState" : "manual",
@@ -12898,6 +12977,15 @@
           }
         }
       }
+    },
+    "No favorite single videos yet. Tap ♥ in the player to save a video here." : {
+
+    },
+    "No Local Playlists Yet" : {
+
+    },
+    "No mix playlists yet. Tap ♥ in the player or create one here." : {
+
     },
     "No Playlists" : {
 
@@ -13769,6 +13857,9 @@
         }
       }
     },
+    "Offline Player" : {
+
+    },
     "OK" : {
       "comment" : "Generic alert dismiss button",
       "extractionState" : "manual",
@@ -14246,6 +14337,9 @@
           }
         }
       }
+    },
+    "Open a video and tap More → Download to save MP3 or MP4 for offline playback." : {
+
     },
     "Open Activation Page" : {
       "comment" : "Sign-in primary action button — opens the activation URL in the browser with code pre-filled",
@@ -14924,6 +15018,9 @@
     "Parental Controls" : {
 
     },
+    "Pause" : {
+
+    },
     "paused" : {
       "localizations" : {
         "ar" : {
@@ -15113,7 +15210,6 @@
       }
     },
     "Picture in Picture" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -15208,6 +15304,12 @@
       }
     },
     "Pink" : {
+
+    },
+    "Play" : {
+
+    },
+    "Play All" : {
 
     },
     "Play Incognito" : {
@@ -16934,6 +17036,12 @@
         }
       }
     },
+    "Remove from Common Favorites" : {
+
+    },
+    "Remove from mix" : {
+
+    },
     "Remove from Watch Later" : {
       "localizations" : {
         "ar" : {
@@ -17220,6 +17328,12 @@
           }
         }
       }
+    },
+    "Rename" : {
+
+    },
+    "Rename Mix" : {
+
     },
     "Replace clickbait titles and thumbnails with community-sourced alternatives." : {
       "comment" : "DeArrow settings section footer",
@@ -17898,6 +18012,18 @@
         }
       }
     },
+    "Save" : {
+
+    },
+    "Save Full List (%lld videos) as Mix" : {
+
+    },
+    "Save to Common Favorites" : {
+
+    },
+    "Save to Favorites" : {
+
+    },
     "Save to Watch Later" : {
       "localizations" : {
         "ar" : {
@@ -17991,6 +18117,15 @@
           }
         }
       }
+    },
+    "Saved in Favorites" : {
+
+    },
+    "Saved List (%lld)" : {
+
+    },
+    "Saved to Downloads" : {
+
     },
     "Saved to Gallery" : {
       "comment" : "Download success alert title",
@@ -20199,6 +20334,9 @@
         }
       }
     },
+    "Show list" : {
+
+    },
     "Show Toast" : {
       "comment" : "SponsorBlock action option — show a skip button toast",
       "extractionState" : "manual",
@@ -21249,6 +21387,12 @@
         }
       }
     },
+    "Sign in to switch between your channels." : {
+
+    },
+    "Sign in to sync your channels and watch history." : {
+
+    },
     "Sign in to TubeContinue" : {
       "comment" : "tvOS activation screen heading",
       "extractionState" : "manual",
@@ -21344,12 +21488,6 @@
           }
         }
       }
-    },
-    "Sign in to switch between your channels." : {
-
-    },
-    "Sign in to sync your channels and watch history." : {
-
     },
     "Sign in with Google" : {
       "comment" : "Settings button when user is not signed in",
@@ -21638,6 +21776,9 @@
           }
         }
       }
+    },
+    "Single Video (Common List)" : {
+
     },
     "Skip" : {
       "comment" : "SponsorBlock action option — auto-skip the segment",
@@ -22019,198 +22160,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "睡眠定时器"
-          }
-        }
-      }
-    },
-    "TubeContinue" : {
-      "comment" : "App name shown in macOS sidebar navigation title — do not translate",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue"
-          }
-        },
-        "sr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "СмартТубе"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue"
-          }
-        }
-      }
-    },
-    "TubeContinue on GitHub" : {
-      "comment" : "tvOS GitHub QR sheet title",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue على GitHub"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue auf GitHub"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue en GitHub"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue sur GitHub"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GitHub पर TubeContinue"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue na GitHubu"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue di GitHub"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue su GitHub"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GitHubのTubeContinue"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GitHub의 TubeContinue"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue no GitHub"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue на GitHub"
-          }
-        },
-        "sr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "СмартТубе на ГитХуб-у"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GitHub'da TubeContinue"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TubeContinue on GitHub"
           }
         }
       }
@@ -23550,6 +23499,9 @@
         }
       }
     },
+    "Tap ♥ while watching a video to save it to Common Favorites or a Favorite Mix Playlist." : {
+
+    },
     "Teal" : {
 
     },
@@ -23656,6 +23608,12 @@
       }
     },
     "This category has no videos." : {
+
+    },
+    "This downloaded file will be removed from your device." : {
+
+    },
+    "This mix is empty" : {
 
     },
     "This month" : {
@@ -24235,6 +24193,198 @@
         }
       }
     },
+    "TubeContinue" : {
+      "comment" : "App name shown in macOS sidebar navigation title — do not translate",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "СмартТубе"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue"
+          }
+        }
+      }
+    },
+    "TubeContinue on GitHub" : {
+      "comment" : "tvOS GitHub QR sheet title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue على GitHub"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue auf GitHub"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue en GitHub"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue sur GitHub"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub पर TubeContinue"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue na GitHubu"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue di GitHub"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue su GitHub"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHubのTubeContinue"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub의 TubeContinue"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue no GitHub"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue на GitHub"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "СмартТубе на ГитХуб-у"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub'da TubeContinue"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TubeContinue on GitHub"
+          }
+        }
+      }
+    },
     "Two-finger tap to dismiss" : {
       "comment" : "Player stats-for-nerds overlay hint text",
       "extractionState" : "manual",
@@ -24520,6 +24670,12 @@
           }
         }
       }
+    },
+    "Unfavorite" : {
+
+    },
+    "Unfavorite (Remove from All)" : {
+
     },
     "Unfollow" : {
       "localizations" : {

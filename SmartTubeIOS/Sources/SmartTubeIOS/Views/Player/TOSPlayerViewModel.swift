@@ -258,6 +258,8 @@ final class TOSPlayerViewModel: NSObject {
     /// Delayed fallback that kicks off `fetchRelatedVideos()` if playback hasn't
     /// started within a few seconds of `ready`.
     var relatedVideosFallbackTask: Task<Void, Never>?
+    /// Diagnostic watchdog that logs WebView/iframe state if `ready` never fires.
+    var iframeWatchdogTask: Task<Void, Never>?
 
     #if os(iOS)
     @ObservationIgnored nonisolated(unsafe) private var backgroundObserver: NSObjectProtocol?
@@ -358,6 +360,18 @@ final class TOSPlayerViewModel: NSObject {
             in: .page
         )
         contentController.addUserScript(webkitHiderScript)
+
+        #if targetEnvironment(simulator)
+        // iOS Simulator's WebContent/CoreMedia cannot decode VP9/AV1 (`SampleBuffer signalled err=1`).
+        // Force YouTube's embed player to select H.264 (avc1) by reporting VP8/VP9/AV1/WebM as unsupported.
+        contentController.addUserScript(
+            WKUserScript(
+                source: Self.simulatorDisableVP9AV1JS,
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: false,
+                in: .page
+            ))
+        #endif
 
         #if os(iOS)
         contentController.addUserScript(
@@ -548,6 +562,7 @@ final class TOSPlayerViewModel: NSObject {
         sponsorTask?.cancel()
         navigationTask?.cancel()
         relatedVideosFallbackTask?.cancel()
+        iframeWatchdogTask?.cancel()
     }
 
     /// Starts fetching related videos once (at utility priority) after the main
@@ -937,7 +952,21 @@ final class TOSPlayerViewModel: NSObject {
             URLQueryItem(name: "origin", value: "https://www.example.com"),
         ]
         let embedURL = comps.url!
-        tosLog.notice("[loadEmbed] loading \(embedURL)")
+        let bounds = webView.bounds.size
+        let hasWindow = webView.window != nil
+        tosLog.notice(
+            "[loadEmbed] loading \(embedURL.absoluteString, privacy: .public) bounds=\(Int(bounds.width))x\(Int(bounds.height)) hasWindow=\(hasWindow, privacy: .public)"
+        )
+        iframeWatchdogTask?.cancel()
+        iframeWatchdogTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard let self, !Task.isCancelled, !self.isReady else { return }
+            let curBounds = self.webView.bounds.size
+            let curWindow = self.webView.window != nil
+            tosLog.error(
+                "[iframeWatchdog] ❌ ready NOT received after 10s — videoId=\(self.videoId, privacy: .public) url=\(self.webView.url?.absoluteString ?? "nil", privacy: .public) isLoading=\(self.webView.isLoading, privacy: .public) progress=\(self.webView.estimatedProgress, format: .fixed(precision: 2)) state=\(self.playerState.rawValue) hasFrameInfo=\(self.embedFrameInfo != nil, privacy: .public) error=\(String(describing: self.playerError), privacy: .public) bounds=\(Int(curBounds.width))x\(Int(curBounds.height)) hasWindow=\(curWindow, privacy: .public)"
+            )
+        }
         CFNotificationCenterPostNotification(
             CFNotificationCenterGetDarwinNotifyCenter(),
             CFNotificationName("com.void.smarttube.tosplayer.loadstarted" as CFString),
@@ -962,7 +991,9 @@ final class TOSPlayerViewModel: NSObject {
                     src="\(embedURL.absoluteString)"
                     frameborder="0"
                     allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-                    allowfullscreen>
+                    allowfullscreen
+                    onload="try{window.__nativeYTCallback&&window.__nativeYTCallback.postMessage(JSON.stringify({type:'iframeEvent',event:'load',src:this.src}));}catch(e){}"
+                    onerror="try{window.__nativeYTCallback&&window.__nativeYTCallback.postMessage(JSON.stringify({type:'iframeEvent',event:'error',src:this.src}));}catch(e){}">
                 </iframe>
             </body>
             </html>
@@ -1016,21 +1047,87 @@ final class TOSPlayerViewModel: NSObject {
         })();
         """
 
+    #if targetEnvironment(simulator)
+    /// Simulator-only codec guard: CoreMedia in the iOS Simulator cannot decode VP9 or AV1
+    /// (`<<<< SampleBuffer >>>> signalled err=1`), leaving the video black. Advertising those
+    /// codecs as unsupported makes YouTube's MSE player select H.264 (`avc1`) when available.
+    private static let simulatorDisableVP9AV1JS: String = """
+        (function() {
+            var blocked = /\\b(vp0?8|vp0?9|av01|av1)\\b|video\\/webm/i;
+            try {
+                if (window.MediaSource && typeof MediaSource.isTypeSupported === 'function') {
+                    var origIsTypeSupported = MediaSource.isTypeSupported.bind(MediaSource);
+                    MediaSource.isTypeSupported = function(mime) {
+                        if (typeof mime === 'string' && blocked.test(mime)) return false;
+                        return origIsTypeSupported(mime);
+                    };
+                }
+            } catch(e) {}
+            try {
+                if (window.HTMLMediaElement && HTMLMediaElement.prototype.canPlayType) {
+                    var origCanPlayType = HTMLMediaElement.prototype.canPlayType;
+                    HTMLMediaElement.prototype.canPlayType = function(mime) {
+                        if (typeof mime === 'string' && blocked.test(mime)) return '';
+                        return origCanPlayType.call(this, mime);
+                    };
+                }
+            } catch(e) {}
+            try {
+                if (navigator.mediaCapabilities && typeof navigator.mediaCapabilities.decodingInfo === 'function') {
+                    var origDecodingInfo = navigator.mediaCapabilities.decodingInfo.bind(navigator.mediaCapabilities);
+                    navigator.mediaCapabilities.decodingInfo = function(config) {
+                        var ct = config && config.video && config.video.contentType;
+                        if (typeof ct === 'string' && blocked.test(ct)) {
+                            return Promise.resolve({supported: false, smooth: false, powerEfficient: false});
+                        }
+                        return origDecodingInfo(config);
+                    };
+                }
+            } catch(e) {}
+        })();
+        """
+    #endif
+
     /// JavaScript injected at document-end into the YouTube embed page.
     /// Polls the `<video>` element and relays state via window.__nativeYTCallback
     /// (saved by webkitHiderJS before window.webkit was hidden).
     private static let stateDetectionJS: String = """
         (function() {
-            try {
-                var _cb = window.__nativeYTCallback;
-                if (_cb) _cb.postMessage('{"type":"ping"}');
-            } catch(e) {}
+            function postMsg(obj) {
+                try {
+                    var cb = window.__nativeYTCallback;
+                    if (cb) cb.postMessage(JSON.stringify(obj));
+                } catch(e) {}
+            }
+
+            postMsg({type: 'ping', isTop: (window === window.top), href: String(location.href || '')});
+
+            window.addEventListener('error', function(e) {
+                postMsg({
+                    type: 'jsError',
+                    isTop: (window === window.top),
+                    message: String(e.message || 'unknown'),
+                    source: String(e.filename || ''),
+                    line: e.lineno || 0
+                });
+            });
+            window.addEventListener('unhandledrejection', function(e) {
+                postMsg({
+                    type: 'jsError',
+                    isTop: (window === window.top),
+                    message: 'unhandledrejection: ' + String(e.reason || 'unknown'),
+                    source: String(location.href || ''),
+                    line: 0
+                });
+            });
 
             var _prevState = -2;
             var _playAttempts = 0;
             var _autoUnmuted = false;
             var _pausedCandidate = false;
             var _prevMuted = null;
+            var _noVideoPolls = 0;
+            var _reportedMediaErrorCode = 0;
             // Set to true by visibilitychange when the page hides (app backgrounds).
             // Cleared when we detect a mute→true transition caused by the hide, so the
             // subsequent false→true mute is attributed to iOS, not to the user.
@@ -1041,13 +1138,6 @@ final class TOSPlayerViewModel: NSObject {
             // re-initialising after setAllMediaPlaybackSuspended(false), but short enough
             // that we don't fight a user-intentional mute forever.
             var _bgRemutePollRetries = 0;
-
-            function postMsg(obj) {
-                try {
-                    var cb = window.__nativeYTCallback;
-                    if (cb) cb.postMessage(JSON.stringify(obj));
-                } catch(e) {}
-            }
 
             // Page Visibility API — fires when the app backgrounds (hidden=true) or
             // returns to foreground (hidden=false). Used to distinguish iOS background
@@ -1121,22 +1211,23 @@ final class TOSPlayerViewModel: NSObject {
                         var el = els[i];
                         var label = ((el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '') + ' ' + (el.textContent || '')).trim();
                         var href = el.getAttribute('href') || '';
-                        if (/more\\s*videos|watch\\s*on\\s*youtube|^share$|made\\s*with\\s*ai|\\bask\\s*ai\\b|^ai$/i.test(label) || /youtube\\.com\\/watch|\\/channel\\/|\\/@/i.test(href)) {
+                        if (/more\\s*videos|watch\\s*on\\s*youtube|^share$|made\\s*with\\s*ai|\\bask\\s*ai\\b|^ai$|\\b(un)?mute\\b|\\bvolume\\b|^subscribe(d)?$|\\bsubscribers?\\b/i.test(label) || /youtube\\.com\\/watch|\\/channel\\/|\\/@/i.test(href)) {
                             el.style.setProperty('display', 'none', 'important');
                             el.style.setProperty('visibility', 'hidden', 'important');
                             el.style.setProperty('pointer-events', 'none', 'important');
                         }
                     }
-                    var badges = document.querySelectorAll('.ytp-disclosure-panel, [class*="disclosure"], [class*="synthetic"], [class*="made-with-ai"], [class*="ytp-ai"], .ytp-ask-button, [class*="ask-button"], [aria-label*="Made with AI" i], [title*="Made with AI" i], [aria-label*="AI-generated" i], [aria-label*="altered" i], [aria-label*="synthetic" i], button[aria-label*="Ask AI" i], button[aria-label*="AI" i], button[title*="AI" i]');
+                    var badges = document.querySelectorAll('.ytp-disclosure-panel, [class*="disclosure"], [class*="synthetic"], [class*="made-with-ai"], [class*="ytp-ai"], .ytp-ask-button, [class*="ask-button"], [aria-label*="Made with AI" i], [title*="Made with AI" i], [aria-label*="AI-generated" i], [aria-label*="altered" i], [aria-label*="synthetic" i], button[aria-label*="Ask AI" i], button[aria-label*="AI" i], button[title*="AI" i], .ytp-mute-button, .ytp-volume-area, .ytp-volume-panel, .ytm-mute-button, [class*="volume-button"], button[aria-label*="Mute" i], button[aria-label*="Unmute" i], button[aria-label*="Volume" i], button[title*="Mute" i], button[title*="Unmute" i], button[title*="Volume" i], [class*="ytp-title"], [class*="ytp-chrome-top"], [class*="subscribe" i], [class*="subscriber" i], [aria-label*="Subscribe" i], [aria-label*="subscribers" i], [class*="channel-info" i], [class*="channel-name" i], [class*="video-title" i], [class*="player-title" i], [class*="ytm-channel" i], .ytp-ce-channel-this, .ytp-ce-channel-metadata, .ytp-ce-subscribe-container, .player-controls-top');
                     for (var j = 0; j < badges.length; j++) {
                         badges[j].style.setProperty('display', 'none', 'important');
                         badges[j].style.setProperty('visibility', 'hidden', 'important');
                         badges[j].style.setProperty('pointer-events', 'none', 'important');
                     }
-                    var labels = document.querySelectorAll('div, span');
+                    var labels = document.querySelectorAll('div, span, p');
                     for (var k = 0; k < labels.length; k++) {
                         var node = labels[k];
-                        if (node.children.length <= 2 && /^\\s*made\\s+with\\s+ai\\s*$/i.test(node.textContent || '')) {
+                        var txt = (node.textContent || '').trim();
+                        if (node.children.length <= 2 && (/^made\\s+with\\s+ai$/i.test(txt) || /^\\d+(\\.\\d+)?[KMB]?\\s*subscribers?$/i.test(txt) || /^subscribe(d)?$/i.test(txt))) {
                             node.style.setProperty('display', 'none', 'important');
                             node.style.setProperty('visibility', 'hidden', 'important');
                             node.style.setProperty('pointer-events', 'none', 'important');
@@ -1144,14 +1235,33 @@ final class TOSPlayerViewModel: NSObject {
                     }
                 } catch(e) {}
             }
+            function installTitleAndIconEventBlocker() {
+                if (window.__stBlockTitleAndIconEvents) return;
+                window.__stBlockTitleAndIconEvents = true;
+                var selector = '.ytp-chrome-top,.ytp-title,.ytp-title-channel,.ytp-title-channel-logo,.ytp-title-channel-icon,.ytp-title-channel-name,.ytp-title-text,.ytp-title-link,.ytp-title-expanded-overlay,.ytp-title-fullerscreen-link,.ytp-title-logo,.ytp-watermark,.ytp-youtube-button,.ytp-impression-link,.ytm-video-title,.ytm-channel-thumbnail,.ytm-channel-icon,.ytm-channel-avatar,.ytp-mobile-title,.player-controls-top,.player-controls-top .ytm-player-title,.player-controls-top .slim-video-information-renderer,.player-controls-top .channel-thumbnail,[class*="ytp-title"],[class*="ytp-chrome-top"],[class*="subscribe" i],[class*="subscriber" i],[class*="channel-info" i],[class*="channel-name" i],[class*="video-title" i],[class*="player-title" i],[class*="ytm-channel" i],.ytp-ce-channel-this,.ytp-ce-channel-metadata,.ytp-ce-subscribe-container,a[href*="youtube.com/watch"],a[href*="/channel/"],a[href*="/@"]';
+                var block = function(e) {
+                    var t = e.target;
+                    if (t && t.closest && t.closest(selector)) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+                        return false;
+                    }
+                };
+                var events = ['click', 'pointerdown', 'mousedown', 'touchstart', 'mouseover', 'mouseenter'];
+                for (var i = 0; i < events.length; i++) {
+                    document.addEventListener(events[i], block, true);
+                }
+            }
             function ensureTitleHiderCSS() {
                 try {
+                    installTitleAndIconEventBlocker();
                     hideUnwantedEmbedButtons();
                     if (document.getElementById('__st_tos_title_css')) return;
                     var s = document.createElement('style');
                     s.id = '__st_tos_title_css';
                     s.textContent =
-                        '.ytp-chrome-top,.ytp-gradient-top,.ytp-title,.ytp-title-channel,.ytp-title-channel-logo,.ytp-title-channel-icon,.ytp-title-channel-name,.ytp-title-text,.ytp-title-link,.ytp-title-expanded-overlay,.ytp-title-fullerscreen-link,.ytp-title-logo,.ytp-chrome-top .ytp-title,.ytp-chrome-top-buttons,.ytp-share-button,.ytp-share-button-visible,.ytp-copylink-button,.ytp-watch-later-button,.ytp-share-panel,.ytm-share-button,button[aria-label*="Share" i],button[title*="Share" i],.ytp-large-play-button,.ytp-play-button,.player-controls-middle .icon-button,.player-controls-middle button,button[aria-label="Play" i],button[aria-label="Pause" i],.ytp-pause-overlay,.ytp-pause-overlay-container,.ytp-pause-overlay-backdrop,[class*="pause-overlay"],.ytp-scroll-min,.ytp-suggestions,[class*="suggestions"],.ytp-related-on-error,.html5-endscreen,[class*="endscreen"],.ytp-endscreen-content,.ytp-endscreen-previous,.ytp-endscreen-next,.ytp-videowall-still,.ytp-modern-videowall-still,[class*="videowall"],[class*="upnext"],[class*="autonav"],.ytm-endscreen-overlay,.ytm-related-videos,.ytp-more-videos-button,.ytp-related-videos-button,[aria-label*="More videos" i],[title*="More videos" i],.ytp-ce-element,.ytp-cards-teaser,.ytp-cards-button,.ytp-disclosure-panel,[class*="disclosure"],[class*="synthetic"],[class*="made-with-ai"],[class*="ytp-ai"],.ytp-ask-button,[class*="ask-button"],[aria-label*="Made with AI" i],[title*="Made with AI" i],[aria-label*="AI-generated" i],[aria-label*="altered" i],[aria-label*="synthetic" i],button[aria-label*="Ask AI" i],button[aria-label*="AI" i],button[title*="AI" i],.ytp-youtube-button,a.ytp-youtube-button,.ytp-watermark,.ytp-watermark-small,a.ytp-watermark,.ytp-impression-link,.ytp-impression-link-logo,.ytp-impression-link-text,.iv-branding,.annotation,a[href*="youtube.com/watch"],a[href*="/channel/"],a[href*="/@"],img[src*="yt3.ggpht.com"],img[src*="yt3.googleusercontent.com"],[aria-label*="Watch on YouTube" i],.player-controls-top .ytm-player-title,.player-controls-top .slim-video-information-renderer,.player-controls-top .channel-thumbnail,.ytm-video-title,.ytm-channel-thumbnail,.ytm-channel-icon,.ytm-channel-avatar,.ytp-mobile-title{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;max-height:0!important;overflow:hidden!important;}';
+                        '.ytp-chrome-top,.ytp-chrome-top *,.ytp-gradient-top,[class*="ytp-chrome-top"],[class*="ytp-title"],.ytp-title,.ytp-title *,.ytp-title-channel,.ytp-title-channel *,.ytp-title-channel-logo,.ytp-title-channel-icon,.ytp-title-channel-name,.ytp-title-text,.ytp-title-link,.ytp-title-expanded-overlay,.ytp-title-fullerscreen-link,.ytp-title-logo,.ytp-chrome-top .ytp-title,.ytp-chrome-top-buttons,.ytp-ce-channel-this,.ytp-ce-channel-metadata,.ytp-ce-subscribe-container,[class*="subscribe" i],[class*="subscriber" i],[aria-label*="Subscribe" i],[aria-label*="subscribers" i],[class*="channel-info" i],[class*="channel-name" i],[class*="video-title" i],[class*="player-title" i],[class*="ytm-channel" i],.player-controls-top,.ytp-share-button,.ytp-share-button-visible,.ytp-copylink-button,.ytp-watch-later-button,.ytp-share-panel,.ytm-share-button,button[aria-label*="Share" i],button[title*="Share" i],.ytp-large-play-button,.ytp-play-button,.player-controls-middle .icon-button,.player-controls-middle button,button[aria-label="Play" i],button[aria-label="Pause" i],.ytp-mute-button,.ytp-volume-area,.ytp-volume-panel,.ytm-mute-button,[class*="volume-button"],button[aria-label*="Mute" i],button[aria-label*="Unmute" i],button[aria-label*="Volume" i],button[title*="Mute" i],button[title*="Unmute" i],button[title*="Volume" i],.ytp-pause-overlay,.ytp-pause-overlay-container,.ytp-pause-overlay-backdrop,[class*="pause-overlay"],.ytp-scroll-min,.ytp-suggestions,[class*="suggestions"],.ytp-related-on-error,.html5-endscreen,[class*="endscreen"],.ytp-endscreen-content,.ytp-endscreen-previous,.ytp-endscreen-next,.ytp-videowall-still,.ytp-modern-videowall-still,[class*="videowall"],[class*="upnext"],[class*="autonav"],.ytm-endscreen-overlay,.ytm-related-videos,.ytp-more-videos-button,.ytp-related-videos-button,[aria-label*="More videos" i],[title*="More videos" i],.ytp-ce-element,.ytp-cards-teaser,.ytp-cards-button,.ytp-disclosure-panel,[class*="disclosure"],[class*="synthetic"],[class*="made-with-ai"],[class*="ytp-ai"],.ytp-ask-button,[class*="ask-button"],[aria-label*="Made with AI" i],[title*="Made with AI" i],[aria-label*="AI-generated" i],[aria-label*="altered" i],[aria-label*="synthetic" i],button[aria-label*="Ask AI" i],button[aria-label*="AI" i],button[title*="AI" i],.ytp-youtube-button,.ytp-youtube-button *,a.ytp-youtube-button,.ytp-watermark,.ytp-watermark *,.ytp-watermark-small,a.ytp-watermark,.ytp-impression-link,.ytp-impression-link-logo,.ytp-impression-link-text,.iv-branding,.annotation,a[href*="youtube.com/watch"],a[href*="/channel/"],a[href*="/@"],img[src*="yt3.ggpht.com"],img[src*="yt3.googleusercontent.com"],[aria-label*="Watch on YouTube" i],.player-controls-top .ytm-player-title,.player-controls-top .slim-video-information-renderer,.player-controls-top .channel-thumbnail,.ytm-video-title,.ytm-video-title *,.ytm-channel-thumbnail,.ytm-channel-icon,.ytm-channel-avatar,.ytp-mobile-title,.ytp-title:hover,.ytp-title-link:hover,.ytp-title-channel:hover,.ytp-watermark:hover,.ytp-youtube-button:hover{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;cursor:default!important;max-height:0!important;overflow:hidden!important;}';
                     (document.head || document.documentElement).appendChild(s);
                 } catch(e) {}
             }
@@ -1168,7 +1278,31 @@ final class TOSPlayerViewModel: NSObject {
 
             function pollVideo() {
                 var video = document.querySelector('video');
-                if (!video) return;
+                if (!video) {
+                    if (window !== window.top) {
+                        _noVideoPolls++;
+                        if (_noVideoPolls === 20) {
+                            postMsg({
+                                type: 'noVideo',
+                                polls: _noVideoPolls,
+                                readyState: String(document.readyState || ''),
+                                hasMoviePlayer: !!document.getElementById('movie_player'),
+                                title: String(document.title || ''),
+                                bodyLen: (document.body && document.body.innerHTML) ? document.body.innerHTML.length : 0
+                            });
+                        }
+                    }
+                    return;
+                }
+
+                if (video.error && video.error.code && video.error.code !== _reportedMediaErrorCode) {
+                    _reportedMediaErrorCode = video.error.code;
+                    postMsg({
+                        type: 'mediaError',
+                        code: video.error.code,
+                        message: String(video.error.message || '')
+                    });
+                }
 
                 // video.paused can flicker true→false within a single poll interval right
                 // after a resume (confirmed via live device log on the Shorts copy of this
@@ -1323,10 +1457,18 @@ private final class TOSNavigationDelegate: NSObject, WKNavigationDelegate, WKUID
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
     ) {
+        let isMain = navigationAction.targetFrame?.isMainFrame ?? true
+        let urlStr = navigationAction.request.url?.absoluteString ?? "nil"
+        if !isMain {
+            tosLog.notice(
+                "[nav] subframe navigation type=\(navigationAction.navigationType.rawValue) url=\(urlStr, privacy: .public)"
+            )
+        }
         // Only taps: background frames the page loads itself must never trigger a fallback.
         if navigationAction.navigationType == .linkActivated,
             let url = navigationAction.request.url, routeSignIn(url)
         {
+            tosLog.notice("[nav] cancelled sign-in navigation url=\(urlStr, privacy: .public)")
             decisionHandler(.cancel)
             return
         }
@@ -1361,7 +1503,7 @@ private final class TOSNavigationDelegate: NSObject, WKNavigationDelegate, WKUID
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        tosLog.notice("[nav] navigation finished")
+        tosLog.notice("[nav] navigation finished url=\(webView.url?.absoluteString ?? "nil", privacy: .public)")
     }
 
     func webView(
@@ -1369,11 +1511,25 @@ private final class TOSNavigationDelegate: NSObject, WKNavigationDelegate, WKUID
         didFailProvisionalNavigation navigation: WKNavigation!,
         withError error: Error
     ) {
-        tosLog.error("[nav] provisional navigation failed: \(error)")
+        let ns = error as NSError
+        let failingURL = (ns.userInfo[NSURLErrorFailingURLStringErrorKey] as? String) ?? "nil"
+        tosLog.error(
+            "[nav] provisional navigation failed domain=\(ns.domain, privacy: .public) code=\(ns.code) desc=\(ns.localizedDescription, privacy: .public) failingURL=\(failingURL, privacy: .public)"
+        )
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        tosLog.error("[nav] navigation failed: \(error)")
+        let ns = error as NSError
+        let failingURL = (ns.userInfo[NSURLErrorFailingURLStringErrorKey] as? String) ?? "nil"
+        tosLog.error(
+            "[nav] navigation failed domain=\(ns.domain, privacy: .public) code=\(ns.code) desc=\(ns.localizedDescription, privacy: .public) failingURL=\(failingURL, privacy: .public)"
+        )
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        tosLog.error(
+            "[nav] ⚠️ WebContent process terminated url=\(webView.url?.absoluteString ?? "nil", privacy: .public)"
+        )
     }
 }
 
